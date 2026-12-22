@@ -57,12 +57,13 @@
       }
 
       var buildUrl = "Build";
-      var loaderUrl = buildUrl + "/Drevorubec.loader.js";
+      var BUILD_V = "3";
+      var loaderUrl = buildUrl + "/Drevorubec.loader.js?v=" + BUILD_V;
       var config = {
         arguments: [],
-        dataUrl: buildUrl + "/Drevorubec.data.unityweb",
-        frameworkUrl: buildUrl + "/Drevorubec.framework.js.unityweb",
-        codeUrl: buildUrl + "/Drevorubec.wasm.unityweb",
+        dataUrl: buildUrl + "/Drevorubec.data.unityweb?v=" + BUILD_V,
+        frameworkUrl: buildUrl + "/Drevorubec.framework.js.unityweb?v=" + BUILD_V,
+        codeUrl: buildUrl + "/Drevorubec.wasm.unityweb?v=" + BUILD_V,
         streamingAssetsUrl: "StreamingAssets",
 
         // If you have a custom web site structure, or want to place multiple Unity build instances on the same page,
