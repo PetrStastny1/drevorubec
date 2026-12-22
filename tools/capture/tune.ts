@@ -6,7 +6,7 @@ const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args
 const p = await b.newPage({ viewport: { width: 360, height: 420 } })
 let i = 0
 for (const c of carries) for (const a of axes) {
-  await p.goto(`http://localhost:43911/?test&lang=cs&close&carry=${c}&axe=${a}`)
+  await p.goto(`http://localhost:43911/?test&lang=cs&close&${process.env.SIDE ?? ''}&carry=${c}&axe=${a}`)
   await p.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 60000 })
   await p.evaluate(() => void (window as any).lj.start(5))
   await p.waitForTimeout(1500)

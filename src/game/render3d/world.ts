@@ -12,6 +12,7 @@ import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, sig
 import { loadMan, type Man } from './man.ts'
 
 const X = (x: number) => -x
+const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
 const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
 const UP = new Vector3(0, 1, 0)
 
@@ -600,7 +601,7 @@ export class World {
       look = new Vector3(0, 1.2, run.pz + 10)
     }
     if (CLOSE) {
-      target = new Vector3(X(run.px) - 1.6, 1.9, run.pz - 2.6)
+      target = SIDE ? new Vector3(X(run.px) - 3.2, 1.6, run.pz + 0.2) : new Vector3(X(run.px) - 1.6, 1.9, run.pz - 2.6)
       look = new Vector3(X(run.px), 1.2, run.pz)
       this.snap = true
     }

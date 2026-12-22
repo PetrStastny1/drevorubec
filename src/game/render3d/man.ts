@@ -15,7 +15,7 @@ const isRightArm = (trackName: string) => RIGHT_ARM.some((b) => trackName.starts
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
 const axeQ = q.get('axe')?.split(',').map(Number) ?? []
 // carried over the right shoulder while running; turned edge-forward for the chop
-const TUNE = { carry: Number(q.get('carry') ?? 0.2), ax: axeQ[0] ?? Math.PI / 2, ay: axeQ[1] ?? Math.PI / 2, az: axeQ[2] ?? 0 }
+const TUNE = { carry: Number(q.get('carry') ?? 0.2), ax: axeQ[0] ?? Math.PI / 2, ay: axeQ[1] ?? -Math.PI / 2, az: axeQ[2] ?? 0 }
 
 function bytes(dataUrl: string): ArrayBuffer {
   const text = atob(dataUrl.slice(dataUrl.indexOf(',') + 1))
