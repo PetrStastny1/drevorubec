@@ -55,6 +55,8 @@ export interface Run {
   blindUntil: number
   stopAtZ: number
   chopUntil: number
+  /** When the axe last swung: one swing covers a chop that lands a moment later. */
+  swungAt: number
   dead: Death | null
   won: boolean
   wood: number
@@ -81,7 +83,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
-    level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1,
+    level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
     dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, safeUntil: -1, jumpArmed: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
@@ -116,6 +118,8 @@ export function step(run: Run, act: Act): void {
     if (run.hint === 'dodge') run.hint = null
   }
   if (run.chopUntil > run.t && tryChop(run)) run.chopUntil = -1
+  // every tap swings the axe, even at nothing (during the chop hint it swings when the log is in reach)
+  else if (act === 'chop' && run.hint !== 'chop') swing(run)
 
   const dt = DT
   run.t += dt
@@ -204,7 +208,7 @@ function tryChop(run: Run): boolean {
     if (reachable && dz < bestDz) { best = s; bestDz = dz }
   }
   if (!best) return false
-  run.events.push('swing')
+  swing(run)
   switch (best.ob.kind) {
     case 'log':
       best.done = true
@@ -232,6 +236,12 @@ function tryChop(run: Run): boolean {
       break
   }
   return true
+}
+
+function swing(run: Run): void {
+  if (run.t - run.swungAt < 0.3) return
+  run.swungAt = run.t
+  run.events.push('swing')
 }
 
 function stung(run: Run, s: ObState): void {

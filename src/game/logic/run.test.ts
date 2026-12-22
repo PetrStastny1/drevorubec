@@ -108,3 +108,15 @@ test('the falling tree lands on a player who does nothing', () => {
     assert.equal(before, false, `killed the moment it lands, not by running into it later (speed ${speed})`)
   }
 })
+
+test('a tap swings the axe even with nothing in reach, and one swing covers a chop just after', () => {
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  runUntil(run, (r) => r.pz > 6.9)
+  run.events.length = 0
+  step(run, 'chop')
+  assert.deepEqual(run.events, ['swing'])
+  run.events.length = 0
+  runUntil(run, (r) => r.wood > 0 || !!r.dead)
+  assert.equal(run.wood, 1)
+  assert.ok(!run.events.includes('swing'), 'no second swing for the buffered chop')
+})
