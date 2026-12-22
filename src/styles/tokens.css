@@ -1,0 +1,29 @@
+/* The only source of colours, type, spacing and motion for Dřevorubec. Forest: moss green, pine wood, birch white, honey. */
+:root {
+  --cream: #fff6e6;
+  --ink: #2c2117;
+  --ink-soft: #6b5846;
+  --moss: #4caf50;
+  --moss-hi: #6fcf6f;
+  --moss-edge: #2e7d32;
+  --wood: #b86b35;
+  --wood-hi: #d68a4c;
+  --wood-edge: #7a4320;
+  --honey: #ffc23d;
+  --honey-edge: #c78a00;
+  --bad: #d93b2f;
+  --veil: rgba(20, 30, 18, 0.55);
+  --shadow: 0 10px 28px rgba(20, 15, 8, 0.35);
+  --font: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --w-bold: 800;
+  --w-display: 900;
+  --text-s: 15px;
+  --text-m: 18px;
+  --text-l: 24px;
+  --text-xl: 32px;
+  --text-hero: clamp(44px, 13vw, 86px);
+  --gap: 12px;
+  --radius: 18px;
+  --press: 120ms;
+  --enter: 220ms;
+}

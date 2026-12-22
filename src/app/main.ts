@@ -1,0 +1,318 @@
+// The browser layer: loop, input (tap and swipes on the whole screen, keys), screens and HUD, sound, save, portal SDK.
+import '../styles/main.css'
+import { levels, LEVEL_COUNT } from '../game/logic/levels.ts'
+import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
+import { botAct } from '../game/logic/bot.ts'
+import { World } from '../game/render3d/world.ts'
+import { Sound } from '../game/feedback/sound.ts'
+import { loadSave, writeSave } from '../game/storage/save.ts'
+import { setLanguage, t } from '../i18n/index.ts'
+import { icon } from '../ui/icons.ts'
+import { createPlatform } from '../platform/index.ts'
+
+type Screen = 'title' | 'levels' | 'settings' | 'play' | 'pause' | 'dead' | 'won'
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T
+const canvas = $<HTMLCanvasElement>('#world')
+const hud = $<HTMLDivElement>('#hud')
+const screenEl = $<HTMLDivElement>('#screen')
+const platform = createPlatform()
+const sound = new Sound()
+const save = loadSave()
+const all = levels()
+const params = new URLSearchParams(location.search)
+const testMode = params.has('test')
+
+let world: World
+let run: Run
+let levelIdx = Math.min(save.unlocked, LEVEL_COUNT - 1)
+let screen: Screen = 'title'
+let deadFor = 0
+let acc = 0
+let queued: Act = 'none'
+let bot = params.has('bot')
+let gamesPlayed = 0
+
+function newRun(i: number): void {
+  levelIdx = i
+  run = startRun(all[i], save.seenRotten)
+  world.build(run)
+  deadFor = 0
+  acc = 0
+}
+
+// ---------- screens ----------
+function render(html: string, cls = 'veil'): void {
+  screenEl.innerHTML = html ? `<div class="layer ${cls}">${html}</div>` : ''
+}
+
+function show(next: Screen): void {
+  screen = next
+  hud.hidden = !(next === 'play' || next === 'dead')
+  if (next === 'play' || next === 'dead') platform.gameplayStart()
+  else platform.gameplayStop()
+  const next1 = Math.min(save.unlocked, LEVEL_COUNT - 1)
+  switch (next) {
+    case 'title':
+      render(`
+        <div class="logo"><h1>${t('title')}</h1><p>${t('subtitle')}</p></div>
+        <div class="stack">
+          <button class="btn go" data-act="play">${icon('play')} ${t('play')}<small>${t('level', { n: next1 + 1 })}</small></button>
+          <button class="btn" data-act="levels">${icon('map')} ${t('levels')}</button>
+          <button class="btn" data-act="settings">${icon('settings')} ${t('settings')}</button>
+        </div>
+        <div class="wood">${icon('axe')} ${t('wood', { n: save.wood })}</div>`, 'title')
+      break
+    case 'levels': {
+      const page = Math.floor(levelPage)
+      const cells = []
+      for (let k = 0; k < 20; k++) {
+        const i = page * 20 + k
+        if (i >= LEVEL_COUNT) break
+        const open = i <= save.unlocked
+        cells.push(`<button class="cell ${open ? (i === save.unlocked ? 'next' : '') : 'locked'}" ${open ? `data-level="${i}"` : 'disabled'} aria-label="${t('level', { n: i + 1 })}">${open ? i + 1 : icon('lock')}</button>`)
+      }
+      render(`
+        <div class="head"><button class="round" data-act="back" aria-label="${t('back')}">${icon('arrowLeft')}</button><h2>${t('levels')}</h2></div>
+        <div class="grid">${cells.join('')}</div>
+        <div class="row">
+          <button class="btn small" data-act="prev" ${page === 0 ? 'disabled style="opacity:.4"' : ''}>${icon('chevronLeft')}</button>
+          <div class="wood">${page * 20 + 1}–${Math.min(LEVEL_COUNT, page * 20 + 20)}</div>
+          <button class="btn small" data-act="nextpage" ${page >= 4 ? 'disabled style="opacity:.4"' : ''}>${icon('chevronRight')}</button>
+        </div>`)
+      break
+    }
+    case 'settings':
+      render(`
+        <div class="card">
+          <h2>${t('settings')}</h2>
+          <button class="btn" data-act="sound">${icon(save.sound ? 'volume2' : 'volumeX')} ${t('sound')}: ${t(save.sound ? 'on' : 'off')}</button>
+          <div class="help">
+            <div>${icon('hand')} ${t('help.chop')}</div>
+            <div>${icon('arrowBigUp')} ${t('help.jump')}</div>
+            <div>${icon('moveHorizontal')} ${t('help.dodge')}</div>
+          </div>
+          <button class="btn small" data-act="reset">${t('resetProgress')}</button>
+          <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
+        </div>`)
+      break
+    case 'play':
+      render('', '')
+      renderHud()
+      break
+    case 'pause':
+      render(`
+        <div class="card">
+          <h2>${t('pause')}</h2>
+          <button class="btn go" data-act="resume">${icon('play')} ${t('resume')}</button>
+          <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
+          <button class="btn" data-act="settings">${icon('settings')} ${t('settings')}</button>
+          <button class="btn" data-act="menu">${icon('house')} ${t('menu')}</button>
+        </div>`)
+      break
+    case 'dead':
+      render(`
+        <div class="card">
+          <h2>${t(`die.${run.dead}`)}</h2>
+          <p>${t('tapRetry')}</p>
+          <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
+          <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
+        </div>`)
+      break
+    case 'won':
+      render(`
+        <div class="card">
+          <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
+          <div class="gain">${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
+          <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
+          <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
+        </div>`)
+      break
+  }
+}
+let levelPage = 0
+let settingsBack: Screen = 'title'
+
+function renderHud(): void {
+  hud.innerHTML = `
+    <div class="top">
+      <button class="round" data-act="pause" aria-label="${t('pause')}">${icon('pause')}</button>
+      <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${t(`place.${run.level.place}`)}</div>
+      <div class="wd">${icon('axe')} <span id="wd">${save.wood + run.wood}</span></div></div>
+    </div>
+    <div class="bar"><i id="prog"></i></div>
+    <div id="hint" hidden></div>
+    <div id="blind" hidden>BZZZ!</div>`
+}
+
+async function startLevel(i: number): Promise<void> {
+  // a short ad between levels on portals that have them, never before the first few
+  gamesPlayed++
+  if (platform.adsEnabled && gamesPlayed > 3 && gamesPlayed % 3 === 0) {
+    await platform.midgame({ started: () => sound.setForcedMute(true), ended: () => sound.setForcedMute(platform.forcedMute()) })
+  }
+  newRun(i)
+  show('play')
+}
+
+screenEl.addEventListener('click', (e) => onAction(e))
+hud.addEventListener('click', (e) => onAction(e))
+function onAction(e: Event): void {
+  const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
+  if (!el) return
+  e.stopPropagation()
+  sound.unlock()
+  sound.click()
+  const act = el.dataset.act
+  if (el.dataset.level) { void startLevel(Number(el.dataset.level)); return }
+  switch (act) {
+    case 'play': void startLevel(Math.min(save.unlocked, LEVEL_COUNT - 1)); break
+    case 'levels': levelPage = Math.floor(Math.min(save.unlocked, LEVEL_COUNT - 1) / 20); show('levels'); break
+    case 'prev': levelPage = Math.max(0, levelPage - 1); show('levels'); break
+    case 'nextpage': levelPage = Math.min(4, levelPage + 1); show('levels'); break
+    case 'settings': settingsBack = screen === 'pause' ? 'pause' : 'title'; show('settings'); break
+    case 'back': show(screen === 'settings' ? settingsBack : 'title'); break
+    case 'sound': save.sound = !save.sound; sound.setEnabled(save.sound); writeSave(save); show('settings'); break
+    case 'reset': save.unlocked = 0; save.wood = 0; save.seenRotten = false; writeSave(save); show('settings'); break
+    case 'pause': if (screen === 'play') show('pause'); break
+    case 'resume': show('play'); break
+    case 'retry': void startLevel(levelIdx); break
+    case 'next': void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)); break
+    case 'menu': newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show('title'); break
+  }
+}
+
+// ---------- input: one finger on the whole screen ----------
+let down: { x: number; y: number; id: number; swiped: boolean } | null = null
+canvas.addEventListener('pointerdown', (e) => {
+  sound.unlock()
+  canvas.setPointerCapture(e.pointerId)
+  down = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false }
+  if (screen === 'dead' && deadFor > 0.35) void startLevel(levelIdx)
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (!down || down.id !== e.pointerId || down.swiped || screen !== 'play') return
+  const dx = e.clientX - down.x, dy = e.clientY - down.y
+  const th = Math.max(22, Math.min(window.innerWidth, window.innerHeight) * 0.06)
+  if (Math.hypot(dx, dy) < th) return
+  down.swiped = true
+  queued = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'jump' : 'none') : dx < 0 ? 'left' : 'right'
+})
+const release = (e: PointerEvent) => {
+  if (!down || down.id !== e.pointerId) return
+  if (!down.swiped && screen === 'play') queued = 'chop'
+  down = null
+}
+canvas.addEventListener('pointerup', release)
+canvas.addEventListener('pointercancel', () => { down = null })
+window.addEventListener('keydown', (e) => {
+  sound.unlock()
+  const k = e.key
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End'].includes(k) && !(e.target as HTMLElement).closest('button')) e.preventDefault()
+  if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
+  if (screen === 'dead' && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
+  if (screen !== 'play') return
+  if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
+  else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
+  else if (k === 'ArrowRight' || k === 'd') queued = 'right'
+  else if (k === 'j' || k === 'Enter' || k === 'ArrowDown' || k === 's') queued = 'chop'
+})
+window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })
+document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') show('pause') })
+
+// ---------- loop ----------
+function resize(): void {
+  world.resize(window.innerWidth, window.innerHeight)
+}
+
+let last = performance.now()
+function frame(now: number): void {
+  const dt = Math.min(0.05, (now - last) / 1000)
+  last = now
+  if (screen === 'play') {
+    acc += dt
+    while (acc >= DT) {
+      let act = queued
+      queued = 'none'
+      if (bot) act = run.hint === 'chop' ? 'chop' : botAct(run)
+      step(run, act)
+      acc -= DT
+      if (run.dead || run.won) break
+    }
+    for (const e of run.events) {
+      if (e === 'chop') sound.chop()
+      if (e === 'swing') sound.swing()
+      if (e === 'jump') sound.jump()
+      if (e === 'land') sound.land()
+      if (e === 'bees') sound.bees()
+      if (e === 'tree') sound.thud()
+      if (e === 'die') { if (run.dead === 'iron') sound.clang(); else sound.fail() }
+      if (e === 'win') sound.win()
+    }
+    if (run.won) {
+      save.wood += run.wood
+      if (levelIdx + 1 > save.unlocked && levelIdx + 1 < LEVEL_COUNT) save.unlocked = levelIdx + 1
+      save.seenRotten = run.seenRotten
+      writeSave(save)
+      platform.happytime()
+      show('won')
+      if (bot) setTimeout(() => void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)), 600)
+    } else if (run.dead) {
+      save.seenRotten = run.seenRotten
+      writeSave(save)
+      screen = 'dead'
+      deadFor = 0
+      setTimeout(() => { if (screen === 'dead') show('dead') }, 900)
+    }
+    updateHud()
+  } else if (screen === 'dead') {
+    deadFor += dt
+    if (bot && deadFor > 1.2) void startLevel(levelIdx)
+  }
+  const menu = screen === 'title' || screen === 'levels' || (screen === 'settings' && settingsBack === 'title')
+  const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
+  world.render(run, frozen ? 0 : dt * (screen === 'dead' ? 0.5 : 1), deadFor, menu)
+  run.events.length = 0
+  requestAnimationFrame(frame)
+}
+
+function updateHud(): void {
+  const prog = document.getElementById('prog')
+  if (prog) prog.style.width = `${Math.max(0, Math.min(100, (run.pz / run.level.finish) * 100))}%`
+  const wd = document.getElementById('wd')
+  if (wd) wd.textContent = String(save.wood + run.wood)
+  const hint = document.getElementById('hint')
+  if (hint) {
+    hint.hidden = !run.hint
+    if (run.hint) {
+      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : 'moveHorizontal')} ${t(`hint.${run.hint}`)}`
+      if (hint.dataset.k !== run.hint) { hint.innerHTML = html; hint.dataset.k = run.hint }
+    }
+  }
+  const blind = document.getElementById('blind')
+  if (blind) blind.hidden = !(run.blindUntil > run.t && !run.dead)
+}
+
+async function boot(): Promise<void> {
+  platform.loadingStart()
+  await platform.init()
+  setLanguage(platform.locale() ?? params.get('lang') ?? navigator.language)
+  document.title = t('title')
+  $('#loading').textContent = t('loading')
+  sound.setEnabled(save.sound)
+  sound.setForcedMute(platform.forcedMute())
+  platform.onForcedMuteChange((m) => sound.setForcedMute(m))
+  world = new World(canvas)
+  await world.load()
+  newRun(levelIdx)
+  resize()
+  window.addEventListener('resize', resize)
+  $('#loading').remove()
+  platform.loadingStop()
+  show(bot ? 'play' : 'title')
+  requestAnimationFrame(frame)
+  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen } })
+}
+
+void boot()
