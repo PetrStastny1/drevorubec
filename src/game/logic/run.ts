@@ -215,9 +215,11 @@ function hazards(run: Run): void {
           const target = nearestLane(run)
           const side = target < 0 ? -1 : 1
           s.baseX = side * 3.6
-          s.baseZ = o.z + 7
+          // aim at where the player will be when it lands: it falls on them, not in front of them
+          const hitZ = run.pz + run.level.speed * ((o.warn ? 0.6 : 0) + 0.55)
+          s.baseZ = hitZ + 8.5
           s.tipX = target * LANE_W
-          s.tipZ = o.z - 1.5
+          s.tipZ = hitZ - 0.6
           run.events.push('tree')
         }
         if (s.triggered && treeFall(run, s) >= 1) s.landed = true

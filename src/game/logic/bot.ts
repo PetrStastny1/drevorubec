@@ -17,7 +17,7 @@ export function botAct(run: Run): Act {
     const dz = o.z - run.pz
     if ((o.kind === 'pile' || o.kind === 'bait') && dz > -0.5 && dz < 9) bad |= o.lanes
     if (o.kind === 'rot' && dz > -2.5 && dz < 9) bad |= o.lanes
-    if (o.kind === 'tree' && s.triggered && dz > -3)
+    if (o.kind === 'tree' && s.triggered && run.pz < s.tipZ + 3)
       for (let l = -1; l <= 1; l++)
         for (let z = s.tipZ; z < s.tipZ + 5; z += 0.5)
           if (segDist(l * LANE_W, z, s.baseX, s.baseZ, s.tipX, s.tipZ) < 1) bad |= laneBit(l)

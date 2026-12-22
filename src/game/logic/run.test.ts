@@ -50,3 +50,13 @@ test('a swipe up clears a gap, standing still does not', () => {
   runUntil(jump, (r) => !!r.dead || r.won)
   assert.equal(jump.won, true)
 })
+
+test('the falling tree lands on a player who does nothing', () => {
+  for (const [speed, warn] of [[7, false], [11.7, true], [11.7, false]] as const) {
+    const run = startRun({ place: 0, speed, finish: 60, obs: [{ kind: 'tree', z: 25, len: 1, lanes: 7, warn, tutorial: false }] })
+    let before = false
+    runUntil(run, (r) => !!r.dead || r.won, (r) => { before ||= r.obs[0]!.landed; return 'none' })
+    assert.equal(run.dead, 'tree')
+    assert.equal(before, false, `killed the moment it lands, not by running into it later (speed ${speed})`)
+  }
+})
