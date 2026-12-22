@@ -61,5 +61,6 @@ export class Sound {
   clang(): void { this.tone(0, 0.6, 880, 860, 0.35, 'square'); this.tone(0, 0.6, 1320, 1300, 0.2) }
   fail(): void { this.tone(0, 0.35, 330, 160, 0.3, 'triangle') }
   win(): void { [523, 659, 784, 1047].forEach((f, i) => this.tone(i * 0.1, 0.3, f, f, 0.25, 'triangle')) }
+  coin(): void { this.tone(0, 0.08, 1320, 1320, 0.16, 'square'); this.tone(0.07, 0.16, 1760, 1760, 0.14, 'square') }
   click(): void { this.tone(0, 0.05, 900, 700, 0.15, 'triangle') }
 }

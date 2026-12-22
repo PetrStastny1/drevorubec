@@ -1,0 +1,27 @@
+// Stills of the shop, coins, the spill troll and the helmet. Needs `npx vite --port 43911`.
+import { chromium } from '@playwright/test'
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const p = await b.newPage({ viewport: { width: 390, height: 760 } })
+const errors: string[] = []
+p.on('pageerror', (e) => errors.push(String(e)))
+p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+await p.addInitScript(() => localStorage.setItem('drevorubec.save.v1', JSON.stringify({ v: 1, unlocked: 9, wood: 5, coins: 260, gear: { axe: 1, helmet: 2, boots: 1 }, sound: false, seenRotten: false })))
+await p.goto('http://localhost:43911/?test&lang=cs')
+await p.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 60000 })
+await p.waitForTimeout(600)
+await p.screenshot({ path: '/tmp/f-title.png' })
+await p.click('[data-act="shop"]')
+await p.waitForTimeout(400)
+await p.screenshot({ path: '/tmp/f-shop.png' })
+await p.click('[data-act="back"]')
+// level 6: coins, then jump the player close to the spill pile
+await p.evaluate(() => void (window as any).lj.start(5))
+await p.waitForTimeout(1800)
+await p.screenshot({ path: '/tmp/f-coins.png' })
+await p.evaluate(() => { const r = (window as any).lj.run; r.pz = 70; r.lane = -1; r.px = -1.6; for (const o of r.obs) if (o.ob.z < 70) o.done = true })
+await p.waitForTimeout(350)
+await p.screenshot({ path: '/tmp/f-spill1.png' })
+await p.waitForTimeout(300)
+await p.screenshot({ path: '/tmp/f-spill2.png' })
+console.log(errors.slice(0, 5), await p.evaluate(() => { const r = (window as any).lj.run; return { dead: r.dead, shield: r.shield, coins: r.coins } }))
+await b.close()

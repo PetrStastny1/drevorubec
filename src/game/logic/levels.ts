@@ -1,5 +1,5 @@
 // Level recipes. The path runs along +z; lanes are -1 left, 0 centre, 1 right (bitmask 1, 2, 4).
-export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive'
+export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure'
 
 export interface Ob {
   kind: Kind
@@ -15,13 +15,21 @@ export interface Ob {
   tutorial: boolean
 }
 
+/** A coin to pick up: lane -1..1, height of its centre above the planks. */
+export interface Coin { z: number; lane: number; y: number }
+
 export interface Level {
   /** Key of the place name in i18n (place.N). */
   place: number
   speed: number
   finish: number
   obs: Ob[]
+  coins: Coin[]
 }
+
+/** Coin heights: picked up running (low) or only at the top of a jump (high). */
+export const COIN_LOW = 0.9
+export const COIN_HIGH = 2.1
 
 export const L = 1, C = 2, R = 4
 export const LEVEL_COUNT = 100
@@ -35,6 +43,10 @@ const rot = (z: number, lane: number) => ob('rot', z, { len: 2.4, lanes: lane })
 const tree = (z: number, warn: boolean) => ob('tree', z, { warn })
 const bait = (z: number, lane: number) => ob('bait', z, { lanes: lane })
 const hive = (z: number) => ob('hive', z)
+/** A pile that spills: a log rolls off it into the free lane as you come. */
+const spill = (z: number, lanes: number) => ob('spill', z, { lanes })
+/** A lone coin high up just before a gap: jump for it and you come down in the gap. */
+const lure = (z: number) => ob('lure', z)
 
 /** Deterministic 32-bit generator (mulberry32). */
 export function rng(seed: number): () => number {
@@ -49,49 +61,83 @@ export function rng(seed: number): () => number {
 }
 
 function handmade(): Level[] {
+  const lv = (place: number, speed: number, finish: number, obs: Ob[]): Level => ({ place, speed, finish, obs, coins: [] })
   return [
-    // 1: chop, jump, dodge one at a time, then the first troll: a tree drops into your lane.
-    { place: 0, speed: 7, finish: 100, obs: [log(22, true), gap(40, 2.6, true), pile(58, C | R, true), tree(80, false)] },
-    // 2: the same gestures faster, then a rotten plank that looks like the others.
-    { place: 1, speed: 8, finish: 132, obs: [log(20), pile(34, L | C), gap(48), log(62), rot(76, C), gap(92), pile(106, C | R), log(118)] },
+    // 1: chop, jump, dodge one at a time, then the first troll: a tree drops onto you.
+    lv(0, 5.5, 100, [log(22, true), gap(40, 2.6, true), pile(58, C | R, true), tree(80, false)]),
+    // 2: the same gestures a little faster, then a rotten plank that looks like the others.
+    lv(1, 6.2, 132, [log(20), pile(34, L | C), gap(48), log(62), rot(76, C), gap(92), pile(106, C | R), log(118)]),
     // 3: the honey bait: chop it and the bees blind you off the walkway.
-    { place: 2, speed: 8, finish: 128, obs: [log(20), gap(34), log(48), bait(64, C), pile(82, L | C), log(96), rot(108, R), log(118)] },
+    lv(2, 6.8, 128, [log(20), gap(34), log(48), bait(64, C), pile(82, L | C), log(96), rot(108, R), log(118)]),
     // 4: an iron log throws the axe back: jump it. The tree falls again, this time it creaks first.
-    { place: 3, speed: 8.5, finish: 140, obs: [log(20), log(34), iron(50), gap(66), tree(86, true), pile(104, C | R), iron(118), log(130)] },
+    lv(3, 7.4, 140, [log(20), log(34), iron(50), gap(66), tree(86, true), pile(104, C | R), iron(118), log(130)]),
     // 5: a hive across the whole path: chop only while the swarm is away.
-    { place: 4, speed: 8.5, finish: 136, obs: [log(20), gap(34), bait(50, L), hive(70), pile(88, L | C), iron(102), tree(116, true), log(128)] },
+    lv(4, 7.8, 136, [log(20), gap(34), bait(50, L), hive(70), pile(88, L | C), iron(102), tree(116, true), log(128)]),
+    // 6: the pile you dodge spills a log into your lane: jump it.
+    lv(5, 8, 136, [log(20), gap(34), pile(48, L | C), log(62), spill(80, C | R), gap(98), log(112), lure(126), gap(128)]),
   ]
 }
 
-/** Levels 6..100: the same obstacles, denser and faster. */
+/** The coins of a level: a row over every obstacle; over the trolls they are the bait. */
+export function coinsFor(level: Level): Coin[] {
+  const out: Coin[] = []
+  const row = (z: number, y: number, lanes = 7) => { for (let l = -1; l <= 1; l++) if (lanes & (1 << (l + 1))) out.push({ z, lane: l, y }) }
+  const trail = (z0: number, z1: number, lane: number) => { for (let z = z0; z <= z1 + 0.01; z += 1.5) out.push({ z, lane, y: COIN_LOW }) }
+  const laneOf = (mask: number) => (mask & 1 ? -1 : mask & 4 ? 1 : 0)
+  for (const o of level.obs) {
+    switch (o.kind) {
+      case 'log': case 'iron': row(o.z, COIN_HIGH); break
+      case 'gap': row(o.z + o.len / 2, COIN_HIGH - 0.3); break
+      case 'pile': row(o.z, COIN_HIGH + 0.1, o.lanes); break
+      case 'spill': trail(o.z - 6, o.z - 3, laneOf(7 & ~o.lanes)); row(o.z, COIN_HIGH, 7 & ~o.lanes); break
+      case 'rot': trail(o.z, o.z + o.len, laneOf(o.lanes)); break
+      case 'bait': trail(o.z - 4.5, o.z - 1.5, laneOf(o.lanes)); break
+      case 'tree': trail(o.z - 9, o.z - 3, 0); break
+      case 'hive': row(o.z + 1, COIN_LOW, 2); break
+      // where a greedy jump peaks, so it comes down in the gap that follows
+      case 'lure': out.push({ z: o.z + 3.2 - 0.32 * level.speed, lane: 0, y: COIN_HIGH }); break
+    }
+  }
+  return out
+}
+
+/** Levels 7..100: the same obstacles, denser and a little faster each time. */
 export function generate(i: number): Level {
   const r = rng(1000 + i * 7919)
-  const t = Math.max(0, (i - 5) / (LEVEL_COUNT - 6))
-  const level: Level = { place: 5 + (i % 15), speed: 8.5 + 3.2 * t, finish: 130 + 120 * t, obs: [] }
+  const t = Math.max(0, (i - 6) / (LEVEL_COUNT - 7))
+  const level: Level = { place: 5 + (i % 15), speed: 8.2 + 3 * t, finish: 130 + 120 * t, obs: [], coins: [] }
   const gapSec = 1.95 - 0.6 * t
   let z = 20
   let last: Kind = 'log'
   let treeDone = false, hiveDone = false
   for (;;) {
     const p = r()
-    let k: Kind = p < 0.26 ? 'log' : p < 0.44 ? 'pile' : p < 0.62 ? 'gap' : p < 0.72 ? 'rot' : p < 0.81 ? 'bait' : p < 0.9 ? 'iron' : p < 0.96 ? 'tree' : 'hive'
+    let k: Kind = p < 0.24 ? 'log' : p < 0.39 ? 'pile' : p < 0.55 ? 'gap' : p < 0.64 ? 'rot' : p < 0.72 ? 'bait' : p < 0.8 ? 'iron' : p < 0.88 ? 'spill' : p < 0.95 ? 'tree' : 'hive'
     if (k === 'tree' && treeDone) k = 'log'
     if (k === 'hive' && (hiveDone || i < 8)) k = 'pile'
     if (k === last && (k === 'gap' || k === 'rot')) k = 'log'
-    if (k === 'iron' && (last === 'pile' || last === 'hive' || last === 'tree')) k = 'log'
-    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : 12
+    if (k === 'iron' && (last === 'pile' || last === 'hive' || last === 'tree' || last === 'spill')) k = 'log'
+    if (k === 'spill' && (last === 'gap' || last === 'rot')) k = 'pile'
+    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : 12
     if (z + need > level.finish - 8) break
     const lane = 1 << Math.floor(r() * 3)
     const free = 1 << Math.floor(r() * 3)
     switch (k) {
       case 'log': level.obs.push(log(z)); break
       case 'iron': level.obs.push(iron(z)); break
-      case 'gap': level.obs.push(gap(z, 2.4 + r() * 0.6)); break
+      case 'gap': {
+        const g = gap(z + 3, 2.4 + r() * 0.6)
+        if (t > 0.1 && r() < 0.3) level.obs.push(lure(z + 1))
+        level.obs.push(g)
+        z += 3
+        break
+      }
       case 'pile': level.obs.push(pile(z, 7 & ~free)); break
       case 'rot': level.obs.push(rot(z, lane)); break
       case 'bait': level.obs.push(bait(z, lane)); break
       case 'tree': level.obs.push(tree(z + 6, r() < 0.6)); treeDone = true; z += 12; break
       case 'hive': level.obs.push(hive(z + 2)); hiveDone = true; z += 10; break
+      case 'spill': level.obs.push(spill(z + 4, 7 & ~free)); z += 6; break
     }
     last = k
     z += level.speed * gapSec + r() * 4
@@ -104,6 +150,7 @@ export function levels(): Level[] {
   if (!cache) {
     cache = handmade()
     for (let i = cache.length; i < LEVEL_COUNT; i++) cache.push(generate(i))
+    for (const l of cache) l.coins = coinsFor(l)
   }
   return cache
 }

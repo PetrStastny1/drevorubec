@@ -7,7 +7,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { rng } from '../logic/levels.ts'
-import { baitX, HALF, hivePhase, LANE_W, laneBit, treeFall, type ObState, type Run } from '../logic/run.ts'
+import { baitX, HALF, hivePhase, LANE_W, laneBit, SPILL_ROLL, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import { loadMan, type Man } from './man.ts'
 
@@ -15,6 +15,12 @@ const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
 const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
 const UP = new Vector3(0, 1, 0)
+/** Spill: the free lane and the blocked lane next to it, whose top log rolls over. */
+const spillLanes = (lanes: number) => {
+  const to = [-1, 0, 1].find((l) => !(lanes & laneBit(l))) ?? 0
+  const from = to === 0 ? (lanes & 4 ? 1 : -1) : 0
+  return { to, from }
+}
 
 interface ObView {
   root: Group
@@ -43,6 +49,9 @@ export class World {
   private mist: Mesh[] = []
   private leaves: Mesh[] = []
   private time = 0
+  private coins: InstancedMesh | null = null
+  private coinM = new Matrix4()
+  private coinQ = new Quaternion()
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -79,6 +88,7 @@ export class World {
       chipDark: new MeshStandardMaterial({ color: '#3a3330', roughness: 0.8 }),
       sign: new MeshStandardMaterial({ map: this.tex.sign, roughness: 0.8 }),
       rot: new MeshStandardMaterial({ map: this.tex.board, color: '#8f9a6a', roughness: 1 }),
+      gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
     }
     this.buildSky()
   }
@@ -321,7 +331,18 @@ export class World {
 
     for (const s of run.obs) this.views.push(this.obView(s))
 
+    // coins: one instanced mesh, spun every frame, taken ones shrunk away
+    const cs = run.level.coins
+    if (cs.length) {
+      const geo = new CylinderGeometry(0.3, 0.3, 0.07, 22)
+      geo.rotateX(Math.PI / 2)
+      this.coins = new InstancedMesh(geo, this.mats.gold, cs.length)
+      this.coins.castShadow = true
+      this.level.add(this.coins)
+    } else this.coins = null
+
     this.man = this.makeMan()
+    this.man.dress(run.gear)
     this.level.add(this.man.root)
     this.man.land()
     this.snap = true
@@ -359,23 +380,25 @@ export class World {
         break
       }
       case 'pile':
-        for (let l = -1; l <= 1; l++) {
-          if (!(o.lanes & laneBit(l))) continue
-          const g = new Group()
-          for (const [dx, y] of [[-0.33, 0.24], [0.33, 0.24], [0, 0.66]]) {
-            const logm = new Mesh(new CylinderGeometry(0.24, 0.24, 1.4, 10), this.mats.pileBark)
-            logm.rotation.x = Math.PI / 2
-            logm.position.set(dx, y, 0)
-            logm.castShadow = true
-            const cut = new Mesh(new CylinderGeometry(0.23, 0.23, 0.02, 10), this.mats.rings)
-            cut.rotation.x = Math.PI / 2
-            cut.position.set(dx, y, -0.71)
-            g.add(logm, cut)
-          }
-          g.position.set(X(l * LANE_W), 0, 0)
-          root.add(g)
+      case 'spill': {
+        for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l)) root.add(this.stack(l))
+        if (o.kind === 'spill') {
+          // the log that rolls off into the free lane, waiting on top of the next stack
+          const roller = new Group()
+          const logm = new Mesh(new CylinderGeometry(0.26, 0.26, 1.5, 12), this.mats.pileBark)
+          logm.rotation.x = Math.PI / 2
+          logm.castShadow = true
+          const cut = new Mesh(new CylinderGeometry(0.25, 0.25, 0.02, 12), this.mats.rings)
+          cut.rotation.x = Math.PI / 2
+          cut.position.z = -0.76
+          roller.add(logm, cut)
+          const { from } = spillLanes(o.lanes)
+          roller.position.set(X(from * LANE_W), 1.06, 0)
+          root.add(roller)
+          parts.push(roller)
         }
         break
+      }
       case 'tree': {
         // two trees beside the path; the one on your side falls
         for (const sx of [-1, 1]) {
@@ -451,6 +474,23 @@ export class World {
     return { root, parts }
   }
 
+  /** A stack of three logs in one lane. */
+  private stack(l: number): Group {
+    const g = new Group()
+    for (const [dx, y] of [[-0.33, 0.24], [0.33, 0.24], [0, 0.66]]) {
+      const logm = new Mesh(new CylinderGeometry(0.24, 0.24, 1.4, 10), this.mats.pileBark)
+      logm.rotation.x = Math.PI / 2
+      logm.position.set(dx!, y!, 0)
+      logm.castShadow = true
+      const cut = new Mesh(new CylinderGeometry(0.23, 0.23, 0.02, 10), this.mats.rings)
+      cut.rotation.x = Math.PI / 2
+      cut.position.set(dx!, y!, -0.71)
+      g.add(logm, cut)
+    }
+    g.position.set(X(l * LANE_W), 0, 0)
+    return g
+  }
+
   private swarm(n: number): Points {
     const r = rng(n * 13)
     const pos: number[] = []
@@ -489,6 +529,8 @@ export class World {
       if (e === 'land') this.man.land()
       if (e === 'die') { this.man.die(); this.shake = 0.35 }
       if (e === 'win') this.man.idle()
+      if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
+      if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
       if (e === 'chop') {
         const at = new Vector3(X(run.px), 0.6, run.pz + 1.2)
         this.burst(at, 18, this.mats.chip, 1)
@@ -517,6 +559,14 @@ export class World {
           p.rotation.z = sx * k * 4
         })
         if (k > 1.4) v.root.visible = false
+      }
+      if (o.kind === 'spill' && s.triggered) {
+        const k = Math.min(1, (t - s.t0) / SPILL_ROLL)
+        const { to, from } = spillLanes(o.lanes)
+        const roller = v.parts[0]!
+        const x = from + (to - from) * k
+        roller.position.set(X(x * LANE_W), 0.26 + 0.8 * (1 - k) + Math.sin(k * Math.PI) * 0.35, 0)
+        roller.rotation.z = (to - from) * k * 5
       }
       if (o.kind === 'iron' && s.done) {
         const k = Math.min(1, (t - s.t0) / 0.6)
@@ -558,6 +608,20 @@ export class World {
         }
       }
     })
+
+    // coins
+    if (this.coins) {
+      const cs = run.level.coins
+      for (let i = 0; i < cs.length; i++) {
+        const c = cs[i]!
+        const far = c.z < run.pz - 4 || c.z > run.pz + 90
+        const scale = run.taken[i] || far ? 0.0001 : 1
+        this.coinQ.setFromAxisAngle(UP, this.time * 3 + c.z * 0.7)
+        this.coinM.compose(new Vector3(X(c.lane * LANE_W), c.y + Math.sin(this.time * 3 + c.z) * 0.06, c.z), this.coinQ, new Vector3(scale, scale, scale))
+        this.coins.setMatrixAt(i, this.coinM)
+      }
+      this.coins.instanceMatrix.needsUpdate = true
+    }
 
     // chips
     for (let i = this.chips.length - 1; i >= 0; i--) {

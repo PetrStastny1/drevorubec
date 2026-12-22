@@ -60,6 +60,10 @@ export interface Man {
   idle(): void
   /** World position of the axe head, for the iron log gag. */
   axe: Object3D
+  /** Shows the bought upgrades: helmet, axe head and boots by their step (0..3). */
+  dress(gear: { axe: number; helmet: number; boots: number }): void
+  /** The helmet took a knock: it flies up and comes back, or is gone when it was the last one. */
+  bonk(last: boolean): void
 }
 
 export async function loadMan(): Promise<() => Man> {
@@ -127,6 +131,34 @@ export async function loadMan(): Promise<() => Man> {
     beard.castShadow = true
     attach(head, look, new Vector3(0, 0, 0))
 
+    // forestry helmet (bought): dome, brim and a ridge
+    const shell = new MeshStandardMaterial({ color: '#f2c230', roughness: 0.35 })
+    const helmet = new Group()
+    const dome = new Mesh(new SphereGeometry(0.15, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), shell)
+    dome.scale.set(1, 0.9, 1.1)
+    const brim = new Mesh(new CylinderGeometry(0.175, 0.18, 0.018, 20), shell)
+    brim.position.y = 0.005
+    brim.scale.set(1, 1, 1.18)
+    const ridge = new Mesh(new BoxGeometry(0.03, 0.03, 0.3), shell)
+    ridge.position.y = 0.13
+    helmet.add(dome, brim, ridge)
+    for (const m of [dome, brim, ridge]) m.castShadow = true
+    helmet.position.set(0, 0.1, 0.0)
+    const helmetHome = new Vector3(0, 0.1, 0)
+    const helmetSlot = new Group()
+    helmetSlot.add(helmet)
+    attach(head, helmetSlot, new Vector3(0, 0, 0))
+
+    // boots (bought): a toe cap over each foot
+    const bootMat = new MeshStandardMaterial({ color: '#3a2a1c', roughness: 0.8 })
+    const boots: Mesh[] = []
+    for (const foot of [bones.FootL, bones.FootR]) {
+      const b = new Mesh(new BoxGeometry(0.13, 0.11, 0.25), bootMat)
+      b.castShadow = true
+      boots.push(b)
+      attach(foot, b, new Vector3(0, 0.0, 0.05))
+    }
+
     const axe = new Group()
     const wood = new MeshStandardMaterial({ color: '#c8935a', roughness: 0.7 })
     const red = new MeshStandardMaterial({ color: '#c0281c', roughness: 0.45 })
@@ -141,6 +173,22 @@ export async function loadMan(): Promise<() => Man> {
     edge.position.set(0, 0.74, 0.19)
     axe.add(handle, head1, cheek, edge)
     for (const m of [handle, head1, cheek, edge]) m.castShadow = true
+    let bonkT = -1
+    let bonkLast = false
+    const dress = (g: { axe: number; helmet: number; boots: number }) => {
+      bonkT = -1
+      helmet.position.copy(helmetHome)
+      helmet.rotation.set(0, 0, 0)
+      helmet.visible = g.helmet > 0
+      shell.color.set(['#f2c230', '#f2c230', '#ff7a1a', '#f6f3ea'][g.helmet]!)
+      red.color.set(['#c0281c', '#2f6fd0', '#26292e', '#e2ae2e'][g.axe]!)
+      red.metalness = g.axe >= 2 ? 0.6 : 0
+      head1.scale.setScalar(1 + 0.12 * g.axe)
+      cheek.scale.setScalar(1 + 0.12 * g.axe)
+      for (const b of boots) b.visible = g.boots > 0
+      bootMat.color.set(['#3a2a1c', '#5b3a1e', '#2f5d2f', '#b8862e'][g.boots]!)
+    }
+    dress({ axe: 0, helmet: 0, boots: 0 })
     const axeHolder = new Group()
     axeHolder.add(axe)
     const carryAxe = () => axe.rotation.set(TUNE.ax, TUNE.ay, TUNE.az)
@@ -187,7 +235,16 @@ export async function loadMan(): Promise<() => Man> {
     return {
       root,
       axe: edge,
+      dress,
+      bonk(last) { bonkT = 0; bonkLast = last },
       update(dt) {
+        if (bonkT >= 0) {
+          bonkT += dt
+          const k = bonkT
+          helmet.position.set(helmetHome.x, helmetHome.y + k * 3.2 - k * k * 6, helmetHome.z - k * 0.8)
+          helmet.rotation.set(-k * 9, 0, k * 4)
+          if (bonkT > 0.6) { bonkT = -1; helmet.position.copy(helmetHome); helmet.rotation.set(0, 0, 0); if (bonkLast) helmet.visible = false }
+        }
         if (swingLeft > 0) {
           swingLeft -= dt
           if (swingLeft <= 0) { carryAxe(); slashUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time; carry.reset().fadeIn(0.15).play(); carry.time = TUNE.carry; carry.timeScale = 0 }

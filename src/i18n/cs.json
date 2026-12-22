@@ -55,5 +55,14 @@
   "place.16": "Jelení skok",
   "place.17": "Mechová lávka",
   "place.18": "Vlčí hřbet",
-  "place.19": "Borový hvozd"
+  "place.19": "Borový hvozd",
+  "shop": "Obchod",
+  "maxed": "Nejlepší",
+  "item.axe": "Sekera",
+  "item.axe.does": "Dosekne dál, sekáš dřív",
+  "item.helmet": "Přilba",
+  "item.helmet.does": "Vydrží ránu kmenem nebo stromem",
+  "item.boots": "Boty",
+  "item.boots.does": "Vyšší skok a rychlejší úhyb",
+  "die.spill": "Poleno se skutálelo přímo pod nohy"
 }

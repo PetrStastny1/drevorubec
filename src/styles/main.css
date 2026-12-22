@@ -67,3 +67,24 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 .help .icon { color: var(--wood); width: 1.4em; height: 1.4em; }
 #loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--text-l); font-weight: var(--w-display); background: #2c3a24; }
 @media (prefers-reduced-motion: reduce) { .layer, #hint { animation: none; } }
+.icon.gold, .gold .icon { color: var(--honey); }
+#hud .info .wd { font-size: var(--text-m); font-weight: var(--w-display); }
+#shield { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; color: var(--honey); }
+.btn.shopbtn { background: var(--honey); color: var(--ink); text-shadow: none; box-shadow: 0 6px 0 var(--honey-edge), var(--shadow); }
+.btn.shopbtn:active { box-shadow: 0 2px 0 var(--honey-edge); }
+.card .gain .sep { width: 14px; }
+.head .purse { margin-left: auto; }
+.card.shop { gap: 10px; padding: 16px; margin-top: 40px; }
+.item { display: flex; align-items: center; gap: 12px; text-align: left; background: #fff; border-radius: 16px; padding: 12px; }
+.item .pic { width: 52px; height: 52px; border-radius: 14px; background: var(--wood); color: #fff; display: grid; place-items: center; flex: none; }
+.item .pic .icon { width: 30px; height: 30px; }
+.item .what { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.item .what b { font-size: var(--text-m); font-weight: var(--w-display); }
+.item .what small { font-size: 14px; font-weight: var(--w-bold); color: var(--ink-soft); }
+.pips { display: flex; gap: 5px; margin-top: 4px; }
+.pips i { width: 18px; height: 7px; border-radius: 4px; background: #e2d6c2; }
+.pips i.on { background: var(--moss); }
+.btn.buy { flex: none; padding: 10px 14px; background: var(--moss); box-shadow: 0 5px 0 var(--moss-edge); }
+.btn.buy .icon { color: var(--honey); }
+.btn.buy:disabled { background: #9a9a92; box-shadow: 0 5px 0 #6c6c66; opacity: 0.8; cursor: default; }
+.maxed { display: flex; align-items: center; gap: 6px; font-weight: var(--w-display); color: var(--moss-edge); flex: none; }

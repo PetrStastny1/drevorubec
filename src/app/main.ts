@@ -3,6 +3,7 @@ import '../styles/main.css'
 import { levels, LEVEL_COUNT } from '../game/logic/levels.ts'
 import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
 import { botAct } from '../game/logic/bot.ts'
+import { buy, ITEMS, MAX_STEP, nextPrice, type Item } from '../game/logic/shop.ts'
 import { World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
 import { loadSave, writeSave } from '../game/storage/save.ts'
@@ -10,7 +11,7 @@ import { setLanguage, t } from '../i18n/index.ts'
 import { icon } from '../ui/icons.ts'
 import { createPlatform } from '../platform/index.ts'
 
-type Screen = 'title' | 'levels' | 'settings' | 'play' | 'pause' | 'dead' | 'won'
+type Screen = 'title' | 'levels' | 'settings' | 'shop' | 'play' | 'pause' | 'dead' | 'won'
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T
 const canvas = $<HTMLCanvasElement>('#world')
@@ -32,10 +33,14 @@ let acc = 0
 let queued: Act = 'none'
 let bot = params.has('bot')
 let gamesPlayed = 0
+/** The run's coins are added to the save once, when it ends. */
+let banked = false
+const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints' } as const satisfies Record<Item, string>
 
 function newRun(i: number): void {
   levelIdx = i
-  run = startRun(all[i], save.seenRotten)
+  run = startRun(all[i], save.seenRotten, save.gear)
+  banked = false
   world.build(run)
   deadFor = 0
   acc = 0
@@ -58,10 +63,11 @@ function show(next: Screen): void {
         <div class="logo"><h1>${t('title')}</h1><p>${t('subtitle')}</p></div>
         <div class="stack">
           <button class="btn go" data-act="play">${icon('play')} ${t('play')}<small>${t('level', { n: next1 + 1 })}</small></button>
+          <button class="btn shopbtn" data-act="shop">${icon('store')} ${t('shop')}</button>
           <button class="btn" data-act="levels">${icon('map')} ${t('levels')}</button>
           <button class="btn" data-act="settings">${icon('settings')} ${t('settings')}</button>
         </div>
-        <div class="wood">${icon('axe')} ${t('wood', { n: save.wood })}</div>`, 'title')
+        <div class="wood">${icon('coins', 'gold')} ${save.coins}</div>`, 'title')
       break
     case 'levels': {
       const page = Math.floor(levelPage)
@@ -96,6 +102,20 @@ function show(next: Screen): void {
           <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
         </div>`)
       break
+    case 'shop': {
+      const rows = ITEMS.map((it) => {
+        const price = nextPrice(save.gear, it)
+        const pips = Array.from({ length: MAX_STEP }, (_, k) => `<i class="${k < save.gear[it] ? 'on' : ''}"></i>`).join('')
+        const btn = price === null
+          ? `<span class="maxed">${icon('check')} ${t('maxed')}</span>`
+          : `<button class="btn small buy" data-act="buy" data-item="${it}" ${save.coins < price ? 'disabled' : ''}>${icon('coins')} ${price}</button>`
+        return `<div class="item"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${t(`item.${it}`)}</b><small>${t(`item.${it}.does`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
+      }).join('')
+      render(`
+        <div class="head"><button class="round" data-act="back" aria-label="${t('back')}">${icon('arrowLeft')}</button><h2>${t('shop')}</h2><div class="wood purse">${icon('coins', 'gold')} ${save.coins}</div></div>
+        <div class="card shop">${rows}</div>`)
+      break
+    }
     case 'play':
       render('', '')
       renderHud()
@@ -114,6 +134,7 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${t(`die.${run.dead}`)}</h2>
+          ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
           <p>${t('tapRetry')}</p>
           <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
@@ -123,7 +144,8 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
-          <div class="gain">${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          <div class="gain">${icon('coins', 'gold')} +${run.coins} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
           ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
           <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
@@ -133,13 +155,14 @@ function show(next: Screen): void {
 }
 let levelPage = 0
 let settingsBack: Screen = 'title'
+let shopBack: Screen = 'title'
 
 function renderHud(): void {
   hud.innerHTML = `
     <div class="top">
       <button class="round" data-act="pause" aria-label="${t('pause')}">${icon('pause')}</button>
       <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${t(`place.${run.level.place}`)}</div>
-      <div class="wd">${icon('axe')} <span id="wd">${save.wood + run.wood}</span></div></div>
+      <div class="wd">${icon('coins', 'gold')} <span id="wd">${run.coins}</span> <span id="shield"></span></div></div>
     </div>
     <div class="bar"><i id="prog"></i></div>
     <div id="hint" hidden></div>
@@ -172,9 +195,16 @@ function onAction(e: Event): void {
     case 'prev': levelPage = Math.max(0, levelPage - 1); show('levels'); break
     case 'nextpage': levelPage = Math.min(4, levelPage + 1); show('levels'); break
     case 'settings': settingsBack = screen === 'pause' ? 'pause' : 'title'; show('settings'); break
-    case 'back': show(screen === 'settings' ? settingsBack : 'title'); break
+    case 'back': if (screen === 'shop' && shopBack === 'won') newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show(screen === 'settings' ? settingsBack : 'title'); break
     case 'sound': save.sound = !save.sound; sound.setEnabled(save.sound); writeSave(save); show('settings'); break
-    case 'reset': save.unlocked = 0; save.wood = 0; save.seenRotten = false; writeSave(save); show('settings'); break
+    case 'reset': save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.seenRotten = false; writeSave(save); show('settings'); break
+    case 'shop': shopBack = screen === 'won' ? 'won' : 'title'; show('shop'); break
+    case 'buy': {
+      const left = buy(save.gear, el.dataset.item as Item, save.coins)
+      if (left !== null) { save.coins = left; writeSave(save); sound.win() }
+      show('shop')
+      break
+    }
     case 'pause': if (screen === 'play') show('pause'); break
     case 'resume': show('play'); break
     case 'retry': void startLevel(levelIdx); break
@@ -249,7 +279,11 @@ function frame(now: number): void {
       if (e === 'tree') sound.thud()
       if (e === 'die') { if (run.dead === 'iron') sound.clang(); else sound.fail() }
       if (e === 'win') sound.win()
+      if (e === 'coin') sound.coin()
+      if (e === 'bonk') sound.clang()
+      if (e === 'spill') sound.land()
     }
+    if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins }
     if (run.won) {
       save.wood += run.wood
       if (levelIdx + 1 > save.unlocked && levelIdx + 1 < LEVEL_COUNT) save.unlocked = levelIdx + 1
@@ -270,7 +304,7 @@ function frame(now: number): void {
     deadFor += dt
     if (bot && deadFor > 1.2) void startLevel(levelIdx)
   }
-  const menu = screen === 'title' || screen === 'levels' || (screen === 'settings' && settingsBack === 'title')
+  const menu = screen === 'title' || screen === 'levels' || screen === 'shop' || (screen === 'settings' && settingsBack === 'title')
   const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
   world.render(run, frozen ? 0 : dt * (screen === 'dead' ? 0.5 : 1), deadFor, menu)
   run.events.length = 0
@@ -281,7 +315,9 @@ function updateHud(): void {
   const prog = document.getElementById('prog')
   if (prog) prog.style.width = `${Math.max(0, Math.min(100, (run.pz / run.level.finish) * 100))}%`
   const wd = document.getElementById('wd')
-  if (wd) wd.textContent = String(save.wood + run.wood)
+  if (wd && wd.textContent !== String(run.coins)) wd.textContent = String(run.coins)
+  const sh = document.getElementById('shield')
+  if (sh && sh.dataset.n !== String(run.shield)) { sh.dataset.n = String(run.shield); sh.innerHTML = run.shield ? `${icon('hardHat')}×${run.shield}` : '' }
   const hint = document.getElementById('hint')
   if (hint) {
     hint.hidden = !run.hint

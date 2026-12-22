@@ -2,6 +2,11 @@
 import arrowBigUp from 'lucide-static/icons/arrow-big-up.svg?raw'
 import arrowLeft from 'lucide-static/icons/arrow-left.svg?raw'
 import axe from 'lucide-static/icons/axe.svg?raw'
+import check from 'lucide-static/icons/check.svg?raw'
+import coins from 'lucide-static/icons/coins.svg?raw'
+import footprints from 'lucide-static/icons/footprints.svg?raw'
+import hardHat from 'lucide-static/icons/hard-hat.svg?raw'
+import store from 'lucide-static/icons/store.svg?raw'
 import chevronLeft from 'lucide-static/icons/chevron-left.svg?raw'
 import chevronRight from 'lucide-static/icons/chevron-right.svg?raw'
 import hand from 'lucide-static/icons/hand.svg?raw'
@@ -18,7 +23,7 @@ import treePine from 'lucide-static/icons/tree-pine.svg?raw'
 import volume2 from 'lucide-static/icons/volume-2.svg?raw'
 import volumeX from 'lucide-static/icons/volume-x.svg?raw'
 
-const ICONS = { arrowBigUp, arrowLeft, axe, chevronLeft, chevronRight, hand, house, lock, map, moveHorizontal, pause, play, rotateCcw, settings, star, treePine, volume2, volumeX }
+const ICONS = { arrowBigUp, arrowLeft, axe, check, coins, footprints, hardHat, store, chevronLeft, chevronRight, hand, house, lock, map, moveHorizontal, pause, play, rotateCcw, settings, star, treePine, volume2, volumeX }
 export type IconName = keyof typeof ICONS
 
 export function icon(name: IconName, cls = ''): string {

@@ -55,5 +55,14 @@
   "place.16": "Deer Leap",
   "place.17": "Moss Bridge",
   "place.18": "Wolf Ridge",
-  "place.19": "Pine Thicket"
+  "place.19": "Pine Thicket",
+  "shop": "Shop",
+  "maxed": "Maxed",
+  "item.axe": "Axe",
+  "item.axe.does": "Longer reach, chop sooner",
+  "item.helmet": "Helmet",
+  "item.helmet.does": "Takes a knock from a log or a tree",
+  "item.boots": "Boots",
+  "item.boots.does": "Higher jump, quicker dodge",
+  "die.spill": "A log rolled right under your feet"
 }

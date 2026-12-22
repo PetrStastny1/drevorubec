@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { levels, LEVEL_COUNT } from './levels.ts'
-import { playLevel } from './bot.ts'
+import { botAct, playLevel } from './bot.ts'
 import { startRun, step, type Run } from './run.ts'
 
 const runUntil = (run: Run, pred: (r: Run) => boolean, act: (r: Run) => 'none' | 'chop' | 'jump' | 'left' | 'right' = () => 'none') => {
@@ -16,13 +16,13 @@ test('there are 100 levels and the bot finishes every one', () => {
 })
 
 test('running into a log without chopping ends the run', () => {
-  const run = startRun({ place: 0, speed: 7, finish: 60, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 60, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
   runUntil(run, (r) => !!r.dead || r.won)
   assert.equal(run.dead, 'log')
 })
 
 test('a tap just before the log chops it and counts the wood', () => {
-  const run = startRun({ place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
   runUntil(run, (r) => r.pz > 8)
   step(run, 'chop')
   runUntil(run, (r) => !!r.dead || r.won)
@@ -30,21 +30,69 @@ test('a tap just before the log chops it and counts the wood', () => {
   assert.equal(run.wood, 1)
 })
 
-test('the first log slows time and waits for a tap', () => {
-  const run = startRun(levels()[0])
+test('the first hints keep the pace, and an early tap or swipe still lands at the right moment', () => {
+  const run = startRun(levels()[0]!)
   runUntil(run, (r) => r.hint !== null)
   assert.equal(run.hint, 'chop')
+  const z = run.pz
   step(run, 'chop')
-  assert.equal(run.hint, null)
+  assert.ok(run.pz > z, 'no slow-down at the hint')
+  runUntil(run, (r) => r.hint === 'jump' || !!r.dead)
   assert.equal(run.wood, 1)
+  step(run, 'jump')
+  runUntil(run, (r) => r.hint === 'dodge' || !!r.dead)
+  assert.equal(run.dead, null)
+})
+
+test('the first levels run slower and the pace rises after them', () => {
+  const sp = levels().map((l) => l.speed)
+  assert.ok(sp[0]! <= 6 && sp[3]! < 8)
+  for (let i = 1; i < sp.length; i++) assert.ok(sp[i]! >= sp[i - 1]! - 1e-9, `level ${i + 1} not slower than ${i}`)
+  assert.ok(sp[99]! <= 11.5)
+})
+
+test('every obstacle has coins over it', () => {
+  for (const l of levels()) for (const o of l.obs) if (o.kind !== 'lure') assert.ok(l.coins.some((c) => c.z >= o.z - 9.5 && c.z <= o.z + o.len + 1.5), `${o.kind} at ${o.z}`)
+})
+
+test('the spilled log rolls into the free lane: jump it, or the helmet takes the knock', () => {
+  const lv = { coins: [], place: 0, speed: 8, finish: 40, obs: [{ kind: 'spill' as const, z: 20, len: 1, lanes: 3, warn: false, tutorial: false }] }
+  const stay = startRun(lv)
+  runUntil(stay, (r) => !!r.dead || r.won, () => 'right')
+  assert.equal(stay.dead, 'spill')
+  const hop = startRun(lv)
+  runUntil(hop, (r) => !!r.dead || r.won, (r) => (r.obs[0]!.triggered && 20 - r.pz < 1.8 && r.py === 0 ? 'jump' : 'right'))
+  assert.equal(hop.won, true)
+  const helmet = startRun(lv, false, { axe: 0, helmet: 1, boots: 0 })
+  runUntil(helmet, (r) => !!r.dead || r.won, () => 'right')
+  assert.equal(helmet.won, true)
+  assert.equal(helmet.shield, 0)
+})
+
+test('a greedy jump for the lure coin comes down in the gap', () => {
+  const l6 = levels()[5]!
+  const lure = l6.obs.find((o) => o.kind === 'lure')!
+  const coin = l6.coins.find((c) => Math.abs(c.z - (lure.z + 3.2 - 0.32 * l6.speed)) < 0.01)!
+  const run = startRun(l6)
+  runUntil(run, (r) => !!r.dead || r.won, (r) => {
+    const a = botAct(r)
+    return r.pz > lure.z - 20 ? (Math.abs(r.pz - (coin.z - 0.32 * l6.speed)) < 0.1 && r.py === 0 ? 'jump' : a === 'jump' ? 'none' : a) : a
+  })
+  assert.ok(run.coins > 0)
+  assert.equal(run.dead, 'gap')
+})
+
+test('the bot also finishes every level with full gear', () => {
+  const failed = levels().map((l, i) => [i + 1, playLevel(l, { axe: 3, helmet: 0, boots: 3 }).dead] as const).filter(([, d]) => d)
+  assert.deepEqual(failed, [])
 })
 
 test('a swipe up clears a gap, standing still does not', () => {
   const gap = { kind: 'gap' as const, z: 10, len: 2.6, lanes: 7, warn: false, tutorial: false }
-  const fall = startRun({ place: 0, speed: 7, finish: 30, obs: [gap] })
+  const fall = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [gap] })
   runUntil(fall, (r) => !!r.dead || r.won)
   assert.equal(fall.dead, 'gap')
-  const jump = startRun({ place: 0, speed: 7, finish: 30, obs: [gap] })
+  const jump = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [gap] })
   runUntil(jump, (r) => r.pz > 9.6)
   step(jump, 'jump')
   runUntil(jump, (r) => !!r.dead || r.won)
@@ -53,7 +101,7 @@ test('a swipe up clears a gap, standing still does not', () => {
 
 test('the falling tree lands on a player who does nothing', () => {
   for (const [speed, warn] of [[7, false], [11.7, true], [11.7, false]] as const) {
-    const run = startRun({ place: 0, speed, finish: 60, obs: [{ kind: 'tree', z: 25, len: 1, lanes: 7, warn, tutorial: false }] })
+    const run = startRun({ coins: [], place: 0, speed, finish: 60, obs: [{ kind: 'tree', z: 25, len: 1, lanes: 7, warn, tutorial: false }] })
     let before = false
     runUntil(run, (r) => !!r.dead || r.won, (r) => { before ||= r.obs[0]!.landed; return 'none' })
     assert.equal(run.dead, 'tree')
