@@ -12,6 +12,7 @@ import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, sig
 import { loadMan, type Man } from './man.ts'
 
 const X = (x: number) => -x
+const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
 const UP = new Vector3(0, 1, 0)
 
 interface ObView {
@@ -597,6 +598,11 @@ export class World {
     if (menu) {
       target = new Vector3(Math.sin(this.time * 0.2) * 1.2, 3.6, run.pz - 6)
       look = new Vector3(0, 1.2, run.pz + 10)
+    }
+    if (CLOSE) {
+      target = new Vector3(X(run.px) - 1.6, 1.9, run.pz - 2.6)
+      look = new Vector3(X(run.px), 1.2, run.pz)
+      this.snap = true
     }
     if (this.snap) { this.camPos.copy(target); this.snap = false }
     else this.camPos.lerp(target, 1 - Math.pow(0.0005, dt))

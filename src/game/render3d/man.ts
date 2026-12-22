@@ -9,6 +9,13 @@ import manUrl from '../../models/man.glb?inline'
 
 const UPPER = ['Abdomen', 'Torso', 'Neck', 'Head', 'Shoulder', 'UpperArm', 'LowerArm', 'Palm', 'MiddleHand', 'Fingers', 'Thumb']
 const isUpper = (trackName: string) => UPPER.some((b) => trackName.startsWith(b))
+const RIGHT_ARM = ['ShoulderR', 'UpperArmR', 'LowerArmR', 'PalmR', 'MiddleHandR', 'FingersR', 'Thumb1R', 'Thumb2R']
+const isRightArm = (trackName: string) => RIGHT_ARM.some((b) => trackName.startsWith(b + '.'))
+// carry pose (time into the sword swing, axe orientation in the palm); ?carry=&axe=x,y,z override them while tuning
+const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
+const axeQ = q.get('axe')?.split(',').map(Number) ?? []
+// carried over the right shoulder while running; turned edge-forward for the chop
+const TUNE = { carry: Number(q.get('carry') ?? 0.2), ax: axeQ[0] ?? Math.PI / 2, ay: axeQ[1] ?? Math.PI / 2, az: axeQ[2] ?? 0 }
 
 function bytes(dataUrl: string): ArrayBuffer {
   const text = atob(dataUrl.slice(dataUrl.indexOf(',') + 1))
@@ -112,20 +119,12 @@ export async function loadMan(): Promise<() => Man> {
       obj.position.copy(worldOffset).multiplyScalar(1 / ws)
     }
     const hair = mats.get('Hair') ?? new MeshStandardMaterial({ color: '#5a3418' })
-    const knit = new MeshStandardMaterial({ color: '#e8801f', roughness: 1 })
     const look = new Group()
     const beard = new Mesh(new SphereGeometry(0.11, 12, 10), hair)
     beard.scale.set(1, 1.05, 0.8)
     beard.position.set(0, -0.02, 0.07)
-    const cap = new Mesh(new SphereGeometry(0.125, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), knit)
-    cap.position.set(0, 0.12, -0.005)
-    cap.scale.set(1, 1.15, 1.08)
-    const rim = new Mesh(new CylinderGeometry(0.128, 0.13, 0.05, 16), knit)
-    rim.position.set(0, 0.125, -0.005)
-    const pom = new Mesh(new SphereGeometry(0.045, 10, 8), knit)
-    pom.position.set(0, 0.27, -0.01)
-    look.add(beard, cap, rim, pom)
-    for (const m of [beard, cap, rim, pom]) m.castShadow = true
+    look.add(beard)
+    beard.castShadow = true
     attach(head, look, new Vector3(0, 0, 0))
 
     const axe = new Group()
@@ -144,14 +143,22 @@ export async function loadMan(): Promise<() => Man> {
     for (const m of [handle, head1, cheek, edge]) m.castShadow = true
     const axeHolder = new Group()
     axeHolder.add(axe)
-    axe.rotation.set(Math.PI / 2, 0, 0)
+    const carryAxe = () => axe.rotation.set(TUNE.ax, TUNE.ay, TUNE.az)
+    const chopAxe = () => axe.rotation.set(Math.PI / 2, 0, 0)
+    carryAxe()
     attach(palm, axeHolder, new Vector3(0, 0.04, 0))
 
     const mixer = new AnimationMixer(model)
     const act = (clip: AnimationClip | undefined): AnimationAction | null => (clip ? mixer.clipAction(clip) : null)
     const run = clips.get('run')!, slash = clips.get('swordslash')!
     const runLower = act(part(run, false, 'runLower'))!
-    const runUpper = act(part(run, true, 'runUpper'))!
+    const runUpperClip = part(run, true, 'runUpper')
+    runUpperClip.tracks = runUpperClip.tracks.filter((t) => !isRightArm(t.name))
+    const runUpper = act(runUpperClip)!
+    const carry = act(new AnimationClip('carry', slash.duration, slash.tracks.filter((t) => isRightArm(t.name)).map((t) => t.clone())))!
+    carry.play()
+    carry.time = TUNE.carry
+    carry.timeScale = 0
     const slashUpper = act(part(slash, true, 'slashUpper'))!
     const jump = act(clips.get('jump'))!
     const death = act(clips.get('death'))!
@@ -164,7 +171,7 @@ export async function loadMan(): Promise<() => Man> {
     jump.clampWhenFinished = true
 
     let swingLeft = 0
-    const all = [runLower, runUpper, slashUpper, jump, death, idle]
+    const all = [runLower, runUpper, carry, slashUpper, jump, death, idle]
     const only = (keep: AnimationAction[], fade: number) => {
       for (const a of all) {
         if (keep.includes(a)) { if (!a.isRunning() || a.getEffectiveWeight() < 1) { a.enabled = true; a.setEffectiveWeight(1); a.fadeIn(fade).play() } }
@@ -174,6 +181,7 @@ export async function loadMan(): Promise<() => Man> {
     const startRun = () => {
       for (const a of [runLower, runUpper]) { a.reset(); a.setEffectiveWeight(1); a.play() }
       runUpper.time = runLower.time
+      carry.reset(); carry.setEffectiveWeight(1); carry.play(); carry.time = TUNE.carry; carry.timeScale = 0
     }
 
     return {
@@ -182,7 +190,7 @@ export async function loadMan(): Promise<() => Man> {
       update(dt) {
         if (swingLeft > 0) {
           swingLeft -= dt
-          if (swingLeft <= 0) { slashUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time }
+          if (swingLeft <= 0) { carryAxe(); slashUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time; carry.reset().fadeIn(0.15).play(); carry.time = TUNE.carry; carry.timeScale = 0 }
         }
         mixer.update(dt)
       },
@@ -191,7 +199,9 @@ export async function loadMan(): Promise<() => Man> {
       },
       swing() {
         swingLeft = 0.38
+        chopAxe()
         runUpper.fadeOut(0.05)
+        carry.fadeOut(0.05)
         slashUpper.reset()
         slashUpper.time = 0.32
         slashUpper.timeScale = 1.6
@@ -208,14 +218,19 @@ export async function loadMan(): Promise<() => Man> {
         startRun()
         runLower.fadeIn(0.12)
         runUpper.fadeIn(0.12)
+        carry.reset().fadeIn(0.12).play()
+        carry.time = TUNE.carry
+        carry.timeScale = 0
       },
       die() {
         swingLeft = 0
+        carryAxe()
         death.reset()
         only([death], 0.1)
       },
       idle() {
         swingLeft = 0
+        carryAxe()
         idle.reset()
         only([idle], 0.2)
       },
