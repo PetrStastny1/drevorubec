@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { levels, rng } from '../logic/levels.ts'
 import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
-import { loadMan, type Man } from './man.ts'
+import { loadHero, type Man } from './hero.ts'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
@@ -96,7 +96,7 @@ export class World {
   }
 
   async load(): Promise<void> {
-    this.makeMan = await loadMan()
+    this.makeMan = await loadHero()
     this.tex = { crack: crackTexture(), board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
     const bark = this.tex.bark.clone(); bark.repeat.set(2, 14); bark.needsUpdate = true
     const stringer = this.tex.bark.clone(); stringer.repeat.set(1, 30); stringer.needsUpdate = true
@@ -140,6 +140,7 @@ export class World {
   private themeKey = ''
   private theme: Theme = themeFor(0)
   private wasMenu = false
+  private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#9e1009', '#2f4a6b']
 
   private buildSky(): void {
@@ -163,7 +164,7 @@ export class World {
     const sc = this.sun.shadow.camera
     sc.left = -9; sc.right = 9; sc.top = 12; sc.bottom = -8; sc.near = 1; sc.far = 50
     this.sun.shadow.bias = -0.0008
-    s.add(this.sun, this.sun.target)
+    s.add(this.sun, this.sun.target, this.fill, this.fill.target)
 
     // mist layers below the walkway
     for (const [y, a, rep] of [[-6, 0.45, 4], [-12, 0.7, 5], [-20, 0.95, 6]] as const) {
@@ -965,6 +966,9 @@ export class World {
       this.camera.position.add(new Vector3((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0))
     }
     this.camera.lookAt(look)
+    // a soft light from the camera, so faces and the front of things are never in the dark
+    this.fill.position.copy(this.camera.position)
+    this.fill.target.position.copy(look)
     this.camera.updateProjectionMatrix()
 
     // the sun's shadow follows the lumberjack
