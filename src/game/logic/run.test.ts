@@ -220,3 +220,10 @@ test('chopping pays: 2, 3, 4 coins for logs in a row, and a swing at nothing sta
   assert.equal(run.coins, 11)
   assert.equal(run.picked, 0)
 })
+
+test('every level can be finished by a player who acts up to 0.2 s late', async () => {
+  const { humanPlay } = await import('../../../tools/fairness.ts')
+  const failed: number[] = []
+  for (let i = 0; i < levels().length; i++) for (let k = 0; k < 3; k++) if (!humanPlay(i, 77 + i * 13 + k, 0.2)) { failed.push(i + 1); break }
+  assert.deepEqual(failed, [])
+})

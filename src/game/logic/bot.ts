@@ -6,10 +6,12 @@ export function botAct(run: Run): Act {
   for (const s of run.obs) {
     const o = s.ob
     const dz = o.z - run.pz
-    if (o.kind === 'log' && !s.done && dz > 0.3 && dz < 2.2) return 'chop'
-    if (o.kind === 'iron' && dz > 0.4 && dz < 1.5 && run.py <= 0.001) return 'jump'
+    // a tap a little before the log is in reach waits for it, as players tap
+    if (o.kind === 'log' && !s.done && dz > 0.3 && dz < 2.9 + 0.15 * run.level.speed) return 'chop'
+    // jump in the middle of the safe window, as a player who has learnt it would, not at the last moment
+    if (o.kind === 'iron' && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
     if (o.kind === 'gap' && dz > -0.1 && dz < 1.0 && run.py <= 0.001) return 'jump'
-    if (o.kind === 'spill' && s.triggered && dz > 1.35 && dz < 2.0 && run.py <= 0.001) return 'jump'
+    if (o.kind === 'spill' && s.triggered && dz > 1.7 && dz < 0.36 * run.level.speed + 0.6 && run.py <= 0.001) return 'jump'
     if ((o.kind === 'branch' || o.kind === 'drop') && !s.done && dz > 0 && dz < run.level.speed * 0.28 && run.t > run.slideUntil - 0.2) return 'slide'
     if (o.kind === 'hive' && !s.done && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
   }

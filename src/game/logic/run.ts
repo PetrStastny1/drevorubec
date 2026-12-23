@@ -14,7 +14,7 @@ export const TREE_LEN = 10.4
 /** How long after landing the tree still crushes; then it slides off the walkway. */
 export const TREE_CRUSH = 0.06
 /** Spill: how far ahead the log starts to roll, in seconds of running, and how long it rolls. */
-export const SPILL_LEAD = 0.85
+export const SPILL_LEAD = 1.05
 export const SPILL_ROLL = 0.35
 /** Body centre above the feet, for picking up coins. */
 const BODY = 0.9
