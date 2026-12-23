@@ -141,7 +141,7 @@ export class World {
   private theme: Theme = themeFor(0)
   private wasMenu = false
   private fill = new DirectionalLight('#fff4e6', 0.6)
-  private clothes: [string, string] = ['#d42a1e', '#2f4a6b']
+  private clothes: [string, string] = ['#c8231b', '#2f4a6b']
 
   private buildSky(): void {
     const s = this.scene

@@ -1,7 +1,8 @@
-// The hero of Timber Trap, built from simple flat-shaded blocks: a stocky lumberjack with short legs, a big red beard,
-// heavy boots, a red-and-black check shirt, a yellow hat and a big axe. Every limb is its own group, animated in code
+// The hero of Timber Trap after the owner's design: a stocky low-poly lumberjack of soft rounded shapes with short legs,
+// a big red beard and a smile, heavy boots, a red-and-black check shirt, a yellow hat and a broad axe. Every limb is its own group, animated in code
 // (run, four chops, jump, slide, a fall, standing on the menus). Faces +z, feet at y = 0, about 1.9 m to the hat.
-import { BoxGeometry, CanvasTexture, ExtrudeGeometry, Shape, Color, CylinderGeometry, Group, Mesh, MeshLambertMaterial, NearestFilter, Object3D, SphereGeometry, SRGBColorSpace, type BufferGeometry, type Material } from 'three'
+import { Color, CylinderGeometry, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material } from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
 export interface Man {
   root: Group
@@ -24,59 +25,77 @@ export interface Man {
   bonk(last: boolean): void
 }
 
-/** Buffalo check: base colour, dark bands both ways, near-black where they cross. */
-function checkTexture(base: string): CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = c.height = 32
-  const g = c.getContext('2d')!
-  const b = new Color(base)
-  const mid = b.clone().multiplyScalar(0.62).getStyle()
-  g.fillStyle = b.getStyle()
-  g.fillRect(0, 0, 32, 32)
-  g.fillStyle = mid
-  g.fillRect(16, 0, 16, 32)
-  g.fillRect(0, 16, 32, 16)
-  g.fillStyle = b.clone().multiplyScalar(0.2).getStyle()
-  g.fillRect(16, 16, 16, 16)
-  const t = new CanvasTexture(c)
-  t.magFilter = NearestFilter
-  t.colorSpace = SRGBColorSpace
-  return t
+/** Soft rounded block, optionally narrower at the top or bottom (top/bottom scale x and z), centred on its middle. */
+function soft(w: number, h: number, d: number, r: number, top = 1, bottom = 1, topD = top, bottomD = bottom): BufferGeometry {
+  const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) - 0.001)
+  if (top !== 1 || bottom !== 1 || topD !== 1 || bottomD !== 1) {
+    const p = g.attributes.position!
+    for (let i = 0; i < p.count; i++) {
+      const k = (p.getY(i) + h / 2) / h
+      p.setX(i, p.getX(i) * (bottom + (top - bottom) * k))
+      p.setZ(i, p.getZ(i) * (bottomD + (topD - bottomD) * k))
+    }
+    g.computeVertexNormals()
+  }
+  return g
 }
 
-const lambert = (color: string, extra: Partial<{ map: CanvasTexture; emissive: string }> = {}) => new MeshLambertMaterial({ color, flatShading: true, ...extra })
+/** The shirt: big red-and-black buffalo checks painted in the shader from each part's own coordinates. */
+function checkMaterial(color: Color): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 })
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uShirt = { value: color }
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vChk; varying vec3 vChkN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChk = position; vChkN = normal;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vChk; varying vec3 vChkN; uniform vec3 uShirt;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 an = abs(vChkN);
+        float u = an.x > an.z ? vChk.z : vChk.x;
+        float bx = step(0.5, fract(u / 0.36 + 0.25));
+        float by = step(0.5, fract(vChk.y / 0.36 + 0.1));
+        vec3 dark = uShirt * 0.38;
+        vec3 black = uShirt * 0.1;
+        diffuseColor.rgb = bx * by > 0.5 ? black : (bx + by > 0.5 ? dark : uShirt);`)
+  }
+  return m
+}
 
 const tuneQ = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('carry') : null
 /** The carry pose: shoulder x and z, elbow, axe x, y, z (?carry=… overrides it while tuning). */
 const CARRY = tuneQ ? tuneQ.split(',').map(Number) : [-0.2, -0.2, -2.3, 2.2, 0, 0]
 
-export function makeHero(): Man {
-  const skin = lambert('#ffbf8a')
-  const skinDark = lambert('#f29a66')
-  const beardM = lambert('#b5561e')
-  const browM = lambert('#6e3414')
-  const eyeM = lambert('#2a1a14')
-  const shirtTex = checkTexture('#d42a1e')
-  const shirt = lambert('#ffffff', { map: shirtTex })
-  const pants = lambert('#26385c')
-  const belt = lambert('#3b2416')
-  const buckle = lambert('#8f8a7e')
-  const bootM = lambert('#7a4a26')
-  const soleM = lambert('#3a2416')
-  const hatM = lambert('#e2b02c')
-  const handleM = lambert('#d08a32')
-  const steel = lambert('#6f757c')
-  const edgeM = lambert('#eef2f4')
-  // the two gear sets share shapes and change materials: Professional (orange on dark grey), Master (green, dark wood, gold)
-  const accentM = lambert('#f07a14')
-  const shellM = lambert('#f07a14')
-  const trimM = lambert('#e0a92a')
-  const cupM = lambert('#2c2c30')
-  const toeM = lambert('#3a3a3e')
-  const cuffM = lambert('#3a3a3e')
+const mat = (color: string, rough = 0.8, metal = 0) => new MeshStandardMaterial({ color, roughness: rough, metalness: metal })
 
-  const box = (parent: Object3D, w: number, h: number, d: number, m: Material, x = 0, y = 0, z = 0, geo?: BufferGeometry): Mesh => {
-    const mesh = new Mesh(geo ?? new BoxGeometry(w, h, d), m)
+export function makeHero(): Man {
+  const skin = mat('#f2a679')
+  const skinDark = mat('#e48a5c')
+  const beardM = mat('#a24a1c', 0.95)
+  const browM = mat('#6a2f12')
+  const eyeM = mat('#241612', 0.4)
+  const mouthM = mat('#5a1e0c', 0.6)
+  const shirtColor = new Color('#c8231b')
+  const shirt = checkMaterial(shirtColor)
+  const pants = mat('#26365a', 0.9)
+  const belt = mat('#3b2416')
+  const buckle = mat('#9a948a', 0.4, 0.5)
+  const bootM = mat('#7a4a26', 0.85)
+  const soleM = mat('#3a2416', 0.9)
+  const hatM = mat('#f0bd3c', 0.7)
+  const handleM = mat('#d08a32', 0.7)
+  const steel = mat('#6f757c', 0.35, 0.6)
+  const edgeM = mat('#e9edf0', 0.25, 0.6)
+  // the two gear sets share shapes and change materials: Professional (orange on dark grey), Master (green, dark wood, gold)
+  const accentM = mat('#f07a14', 0.6)
+  const shellM = mat('#f07a14', 0.55)
+  const trimM = mat('#e0a92a', 0.5, 0.3)
+  const cupM = mat('#2c2c30', 0.7)
+  const toeM = mat('#3a3a3e', 0.8)
+  const cuffM = mat('#3a3a3e', 0.8)
+
+  const part = (parent: Object3D, geo: BufferGeometry, m: Material, x = 0, y = 0, z = 0): Mesh => {
+    const mesh = new Mesh(geo, m)
     mesh.position.set(x, y, z)
     mesh.castShadow = true
     parent.add(mesh)
@@ -87,131 +106,135 @@ export function makeHero(): Man {
   const body = new Group()
   root.add(body)
   const hips = new Group()
-  hips.position.y = 0.74
+  hips.position.y = 0.8
   body.add(hips)
 
-  // legs: short and sturdy, in massive boots
+  // legs: short and sturdy, the trousers tucked into massive boots
   const leg = (side: number) => {
     const thigh = new Group()
     thigh.position.set(side * 0.15, 0, 0)
     hips.add(thigh)
-    box(thigh, 0.22, 0.3, 0.24, pants, 0, -0.15, 0)
+    part(thigh, soft(0.25, 0.34, 0.27, 0.08, 0.95, 0.88), pants, 0, -0.15, 0)
     const knee = new Group()
-    knee.position.y = -0.29
+    knee.position.y = -0.3
     thigh.add(knee)
-    box(knee, 0.2, 0.26, 0.22, pants, 0, -0.12, 0)
+    part(knee, soft(0.22, 0.26, 0.24, 0.07, 1, 0.92), pants, 0, -0.11, 0)
     const boot = new Group()
-    boot.position.y = -0.26
+    boot.position.y = -0.24
     knee.add(boot)
-    box(boot, 0.27, 0.2, 0.25, bootM, 0, -0.08, 0)
-    box(boot, 0.27, 0.13, 0.2, bootM, 0, -0.12, 0.17)
-    box(boot, 0.29, 0.05, 0.46, soleM, 0, -0.19, 0.08)
-    box(boot, 0.3, 0.05, 0.27, bootM, 0, 0.02, 0)
+    part(boot, soft(0.27, 0.24, 0.28, 0.06, 1.0, 1.05), bootM, 0, -0.06, -0.01)
+    part(boot, soft(0.29, 0.07, 0.3, 0.03), bootM, 0, 0.07, -0.01)
+    part(boot, soft(0.28, 0.15, 0.24, 0.07, 0.85, 1), bootM, 0, -0.15, 0.15)
+    part(boot, soft(0.31, 0.06, 0.5, 0.025), soleM, 0, -0.245, 0.06)
     // work-boot details for the bought sets: toe cap, chunky tread, laces, a cuff and a pull tab
     const extra = new Group()
     boot.add(extra)
-    box(extra, 0.285, 0.12, 0.13, toeM, 0, -0.12, 0.25)
-    box(extra, 0.31, 0.09, 0.5, soleM, 0, -0.205, 0.08)
-    for (let i = 0; i < 4; i++) box(extra, 0.31, 0.04, 0.05, soleM, 0, -0.26, -0.13 + i * 0.12)
-    for (let i = 0; i < 3; i++) box(extra, 0.15, 0.025, 0.03, trimM, 0, -0.03 + i * 0.05 - 0.1, 0.133)
-    box(extra, 0.31, 0.07, 0.28, cuffM, 0, 0.04, 0)
-    box(extra, 0.06, 0.08, 0.03, trimM, 0, 0.1, -0.13)
+    part(extra, soft(0.29, 0.12, 0.15, 0.06, 0.85, 1), toeM, 0, -0.17, 0.22)
+    for (let i = 0; i < 4; i++) part(extra, soft(0.32, 0.045, 0.06, 0.015), soleM, 0, -0.285, -0.14 + i * 0.13)
+    for (let i = 0; i < 3; i++) part(extra, soft(0.15, 0.025, 0.03, 0.01), trimM, 0, -0.12 + i * 0.05, 0.145)
+    part(extra, soft(0.31, 0.08, 0.31, 0.03), cuffM, 0, 0.08, -0.01)
+    part(extra, soft(0.06, 0.09, 0.03, 0.012), trimM, 0, 0.15, -0.15)
     extra.visible = false
     return { thigh, knee, boot, extra }
   }
   const legL = leg(1), legR = leg(-1)
 
-  // torso: belt, belly, a broad chest
+  // torso: a belly that tapers in to the belt, a broad chest, the belt and its buckle
   const torso = new Group()
   hips.add(torso)
-  box(torso, 0.6, 0.12, 0.4, pants, 0, -0.02, 0)
-  box(torso, 0.63, 0.09, 0.42, belt, 0, 0.07, 0)
-  box(torso, 0.13, 0.08, 0.03, buckle, 0, 0.07, 0.215)
-  box(torso, 0.62, 0.28, 0.4, shirt, 0, 0.25, 0)
-  box(torso, 0.76, 0.3, 0.44, shirt, 0, 0.52, 0)
-  // collar: a little V of skin with the shirt folded either side
-  box(torso, 0.16, 0.12, 0.02, skin, 0, 0.62, 0.222)
-  for (const s of [-1, 1]) box(torso, 0.12, 0.06, 0.06, shirt, s * 0.1, 0.68, 0.2).rotation.z = s * 0.4
+  part(torso, soft(0.6, 0.14, 0.4, 0.06), pants, 0, -0.01, 0)
+  part(torso, soft(0.63, 0.09, 0.43, 0.035), belt, 0, 0.08, 0)
+  part(torso, soft(0.13, 0.09, 0.04, 0.015), buckle, 0, 0.08, 0.215)
+  part(torso, soft(0.78, 0.56, 0.46, 0.13, 1.08, 0.8, 1.0, 0.86), shirt, 0, 0.38, 0)
+  // the open collar: a V of skin with the collar flaps either side
+  part(torso, soft(0.16, 0.14, 0.04, 0.03, 1.4, 0.3), skin, 0, 0.6, 0.222)
+  for (const sd of [-1, 1]) {
+    const flap = part(torso, soft(0.15, 0.06, 0.12, 0.02, 0.7, 1), shirt, sd * 0.1, 0.68, 0.17)
+    flap.rotation.set(0.5, 0, sd * 0.5)
+  }
 
-  // head: a block with a big beard, brows and a smile, under a yellow hat
+  // head: round-cornered, a full beard from ear to ear, brows, a big nose and a smile
   const head = new Group()
   head.position.y = 0.68
   torso.add(head)
-  box(head, 0.16, 0.08, 0.16, skin, 0, 0.03, 0)
-  box(head, 0.46, 0.4, 0.4, skin, 0, 0.26, 0)
-  for (const s of [-1, 1]) box(head, 0.05, 0.1, 0.07, skinDark, s * 0.245, 0.26, -0.01)
-  box(head, 0.5, 0.24, 0.16, beardM, 0, 0.14, 0.16)
-  box(head, 0.34, 0.13, 0.13, beardM, 0, 0.01, 0.2)
-  for (const s of [-1, 1]) box(head, 0.08, 0.22, 0.32, beardM, s * 0.22, 0.2, 0.04)
-  box(head, 0.24, 0.06, 0.05, beardM, 0, 0.235, 0.225)
-  box(head, 0.14, 0.03, 0.02, eyeM, 0, 0.17, 0.245)
-  box(head, 0.1, 0.11, 0.1, skinDark, 0, 0.29, 0.23)
-  for (const s of [-1, 1]) {
-    box(head, 0.06, 0.07, 0.02, eyeM, s * 0.1, 0.35, 0.201)
-    box(head, 0.14, 0.045, 0.05, browM, s * 0.105, 0.415, 0.2).rotation.z = -s * 0.12
+  part(head, soft(0.18, 0.1, 0.18, 0.05), skin, 0, 0.03, 0)
+  part(head, soft(0.44, 0.44, 0.42, 0.14), skin, 0, 0.27, 0)
+  for (const sd of [-1, 1]) part(head, soft(0.06, 0.11, 0.08, 0.03), skinDark, sd * 0.225, 0.27, -0.01)
+  // beard: jaw, chin and the sides up to the ears
+  part(head, soft(0.48, 0.24, 0.24, 0.1, 1, 0.75), beardM, 0, 0.09, 0.12)
+  part(head, soft(0.34, 0.14, 0.18, 0.07, 1, 0.6), beardM, 0, -0.05, 0.17)
+  for (const sd of [-1, 1]) part(head, soft(0.09, 0.2, 0.3, 0.04), beardM, sd * 0.205, 0.2, 0.04)
+  // moustache over a smile
+  for (const sd of [-1, 1]) part(head, soft(0.14, 0.06, 0.07, 0.03), beardM, sd * 0.06, 0.19, 0.235).rotation.z = sd * -0.25
+  const smile = part(head, new TorusGeometry(0.06, 0.014, 5, 10, Math.PI), mouthM, 0, 0.15, 0.245)
+  smile.rotation.z = Math.PI
+  part(head, soft(0.1, 0.11, 0.1, 0.04, 0.7, 1), skinDark, 0, 0.265, 0.235)
+  for (const sd of [-1, 1]) {
+    part(head, new SphereGeometry(0.031, 8, 6), eyeM, sd * 0.095, 0.335, 0.205)
+    part(head, soft(0.12, 0.045, 0.05, 0.02), browM, sd * 0.1, 0.405, 0.205).rotation.z = -sd * 0.14
   }
-  box(head, 0.46, 0.16, 0.12, beardM, 0, 0.3, -0.17)
+  // hair at the back under the hat
+  part(head, soft(0.45, 0.2, 0.14, 0.06), beardM, 0, 0.3, -0.16)
 
+  // the yellow hat: a brim that turns up a little and a pinched crown
   const hatSlot = new Group()
-  hatSlot.position.y = 0.45
+  hatSlot.position.y = 0.44
   head.add(hatSlot)
   const hat = new Group()
   hatSlot.add(hat)
-  box(hat, 0, 0, 0, hatM, 0, 0, 0, new CylinderGeometry(0.33, 0.34, 0.04, 9))
-  const dome = box(hat, 0, 0, 0, hatM, 0, 0.02, 0, new SphereGeometry(0.21, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2))
-  dome.scale.set(1, 0.85, 1.05)
-  box(hat, 0.05, 0.05, 0.36, hatM, 0, 0.19, 0)
-  // the forestry helmet of the bought sets: a taller shell, a short brim, a ridge, ear defenders on arms
+  const brim = part(hat, new LatheGeometry([new Vector2(0, 0.005), new Vector2(0.2, 0.0), new Vector2(0.31, 0.015), new Vector2(0.36, 0.05), new Vector2(0.355, 0.07), new Vector2(0.3, 0.04), new Vector2(0.2, 0.03), new Vector2(0, 0.03)], 9), hatM)
+  brim.scale.set(1, 1, 1.08)
+  const crown = part(hat, new LatheGeometry([new Vector2(0, 0.23), new Vector2(0.08, 0.235), new Vector2(0.17, 0.2), new Vector2(0.21, 0.1), new Vector2(0.22, 0.02)], 8), hatM)
+  crown.scale.set(1, 1, 1.1)
+  part(hat, soft(0.07, 0.05, 0.3, 0.025), hatM, 0, 0.235, 0)
+
+  // the forestry helmet of the bought sets: a rounded shell, a short brim, a ridge, ear defenders on arms
   const helmet = new Group()
   hatSlot.add(helmet)
-  const shell = box(helmet, 0, 0, 0, shellM, 0, -0.02, 0, new SphereGeometry(0.25, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2))
+  const shell = part(helmet, new SphereGeometry(0.255, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2), shellM, 0, -0.02, 0)
   shell.scale.set(1, 0.95, 1.08)
-  box(helmet, 0, 0, 0, trimM, 0, -0.03, 0.02, new CylinderGeometry(0.28, 0.29, 0.035, 10))
-  box(helmet, 0.07, 0.07, 0.42, trimM, 0, 0.2, 0)
+  part(helmet, new CylinderGeometry(0.28, 0.29, 0.035, 14), trimM, 0, -0.03, 0.02)
+  part(helmet, soft(0.08, 0.07, 0.44, 0.03), trimM, 0, 0.21, 0)
   for (const sd of [-1, 1]) {
-    box(helmet, 0.035, 0.2, 0.05, cupM, sd * 0.255, -0.13, 0)
-    const cup = box(helmet, 0, 0, 0, shellM, sd * 0.265, -0.24, 0, new CylinderGeometry(0.085, 0.085, 0.07, 8))
-    cup.rotation.z = Math.PI / 2
-    const pad = box(helmet, 0, 0, 0, cupM, sd * 0.235, -0.24, 0, new CylinderGeometry(0.075, 0.075, 0.04, 8))
-    pad.rotation.z = Math.PI / 2
+    part(helmet, soft(0.035, 0.2, 0.05, 0.015), cupM, sd * 0.255, -0.13, 0)
+    part(helmet, soft(0.08, 0.17, 0.15, 0.06), shellM, sd * 0.27, -0.24, 0)
+    part(helmet, soft(0.04, 0.15, 0.13, 0.05), cupM, sd * 0.235, -0.24, 0)
   }
   helmet.visible = false
 
-  // arms: big shoulders, rolled sleeves, fists; the right hand holds the axe
+  // arms: big shoulders in rolled sleeves, thick forearms, fists; the right hand holds the axe
   const arm = (side: number) => {
     const shoulder = new Group()
-    shoulder.position.set(side * 0.46, 0.6, 0)
+    shoulder.position.set(side * 0.49, 0.58, 0)
     torso.add(shoulder)
-    box(shoulder, 0.22, 0.28, 0.22, shirt, 0, -0.1, 0)
-    box(shoulder, 0.24, 0.07, 0.24, shirt, 0, -0.25, 0)
+    part(shoulder, soft(0.3, 0.3, 0.29, 0.11, 1, 0.92), shirt, 0, -0.08, 0)
+    part(shoulder, soft(0.31, 0.08, 0.3, 0.035), shirt, 0, -0.24, 0)
     const elbow = new Group()
-    elbow.position.y = -0.27
+    elbow.position.y = -0.26
     shoulder.add(elbow)
-    box(elbow, 0.17, 0.24, 0.17, skin, 0, -0.11, 0)
+    part(elbow, soft(0.23, 0.28, 0.23, 0.09, 1.0, 0.82), skin, 0, -0.11, 0)
     const hand = new Group()
     hand.position.y = -0.27
     elbow.add(hand)
-    box(hand, 0.18, 0.16, 0.18, skin, 0, -0.02, 0)
+    part(hand, soft(0.22, 0.19, 0.22, 0.08), skin, 0, -0.04, 0)
+    part(hand, soft(0.06, 0.09, 0.07, 0.03), skin, -side * 0.09, -0.0, 0.06)
     return { shoulder, elbow, hand }
   }
   const armL = arm(1), armR = arm(-1)
 
-  // the axe: a long handle, a heavy head with a bright edge; its group sits in the right fist
+  // the axe: a long light handle and a wide, flared blade with a curved bright edge; its group sits in the right fist
   const axe = new Group()
   armR.hand.add(axe)
-  // a broad felling axe: a long light handle and a wide, flared blade with a curved bright edge
-  const handle = box(axe, 0.065, 0.9, 0.065, handleM, 0, 0.33, 0)
-  box(axe, 0.08, 0.06, 0.08, handleM, 0, -0.1, 0)
-  // set details: grip bands at the end, a collar under the head
+  const handle = part(axe, soft(0.07, 0.92, 0.07, 0.03), handleM, 0, 0.33, 0)
+  part(axe, soft(0.085, 0.07, 0.085, 0.03), handleM, 0, -0.11, 0)
   const axeExtra = new Group()
   axe.add(axeExtra)
-  for (let i = 0; i < 3; i++) box(axeExtra, 0.085, 0.07, 0.085, accentM, 0, -0.06 + i * 0.09, 0)
-  box(axeExtra, 0.09, 0.08, 0.09, accentM, 0, 0.6, 0)
+  for (let i = 0; i < 3; i++) part(axeExtra, soft(0.09, 0.07, 0.09, 0.03), accentM, 0, -0.06 + i * 0.09, 0)
+  part(axeExtra, soft(0.095, 0.08, 0.095, 0.03), accentM, 0, 0.6, 0)
   const axeHead = new Group()
   axeHead.position.y = 0.7
   axe.add(axeHead)
-  box(axeHead, 0.1, 0.16, 0.1, steel, 0, 0, -0.01)
-  const cheek = box(axeHead, 0.11, 0.08, 0.05, accentM, 0, 0.02, 0.07)
+  part(axeHead, soft(0.11, 0.17, 0.11, 0.03), steel, 0, 0, -0.01)
   const blade = new Shape()
   blade.moveTo(0.04, 0.07)
   blade.lineTo(0.16, 0.06)
@@ -220,16 +243,16 @@ export function makeHero(): Man {
   blade.lineTo(0.16, -0.22)
   blade.lineTo(0.04, -0.07)
   blade.closePath()
-  const bladeGeo = new ExtrudeGeometry(blade, { depth: 0.05, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -0.025).rotateY(-Math.PI / 2)
-  box(axeHead, 0, 0, 0, steel, 0, 0, 0, bladeGeo)
+  const bevel = { bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 8 }
+  part(axeHead, new ExtrudeGeometry(blade, { depth: 0.04, ...bevel }).translate(0, 0, -0.02).rotateY(-Math.PI / 2), steel)
   const rim = new Shape()
   rim.moveTo(0.3, 0.1)
   rim.quadraticCurveTo(0.42, -0.1, 0.3, -0.34)
   rim.lineTo(0.255, -0.3)
   rim.quadraticCurveTo(0.36, -0.1, 0.262, 0.085)
   rim.closePath()
-  const rimGeo = new ExtrudeGeometry(rim, { depth: 0.056, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -0.028).rotateY(-Math.PI / 2)
-  box(axeHead, 0, 0, 0, edgeM, 0, 0, 0, rimGeo)
+  part(axeHead, new ExtrudeGeometry(rim, { depth: 0.046, ...bevel }).translate(0, 0, -0.023).rotateY(-Math.PI / 2), edgeM)
+  const cheek = part(axeHead, soft(0.12, 0.08, 0.05, 0.015), accentM, 0, 0.02, 0.07)
 
   // ---------- poses ----------
   let phase = 0, runSpeed = 7
@@ -397,12 +420,9 @@ export function makeHero(): Man {
       toeM.color.set(g.boots === 2 ? '#6e3b1e' : '#3a3a3e')
       cuffM.color.set(g.boots === 2 ? '#5a3418' : '#3a3a3e')
     },
-    wear(shirtColor, pantsColor) {
-      const old = shirt.map
-      shirt.map = checkTexture(shirtColor)
-      shirt.needsUpdate = true
-      old?.dispose()
-      pants.color.set(pantsColor)
+    wear(shirtC, pantsC) {
+      shirtColor.set(shirtC)
+      pants.color.set(pantsC)
     },
     slide(on) { slideOn = on },
     bonk(last) { bonkT = 0; bonkLast = last },

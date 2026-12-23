@@ -13,7 +13,7 @@ export function starsFor(run: Run): number {
 export interface Outfit { id: string; price: number; shirt: string; pants: string }
 /** Shirts for the lumberjack (the plaid keeps its dark lines). The first one is free. */
 export const OUTFITS: Outfit[] = [
-  { id: 'red', price: 0, shirt: '#d42a1e', pants: '#2f4a6b' },
+  { id: 'red', price: 0, shirt: '#c8231b', pants: '#2f4a6b' },
   { id: 'blue', price: 150, shirt: '#1f4f9e', pants: '#3a3a3a' },
   { id: 'green', price: 250, shirt: '#2f7a2a', pants: '#5a4630' },
   { id: 'black', price: 400, shirt: '#2a2a2e', pants: '#2b3d55' },
