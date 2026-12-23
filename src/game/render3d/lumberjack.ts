@@ -17,7 +17,8 @@ const url = (name: string) => `${BASE}models/${name}.glb`
 // gear placement on the bones, tuned on the design sheet (?gearfit=… overrides while tuning)
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
 const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ?? d)
-const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
+// the handle runs out of the fist halfway between the forearm and the back of the hand, so the head leads the chop edge-first
+const AXE = fit('axefit', [-0.26, -0.04, -0.18, 0, 2.36, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
