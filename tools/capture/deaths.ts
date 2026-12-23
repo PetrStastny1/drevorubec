@@ -12,7 +12,7 @@ for (const arg of process.argv.slice(2)) {
   await p.waitForTimeout(900)
   await p.evaluate((k) => { const r = (window as any).lj.run; const o = r.obs.find((s: any) => s.ob.kind === k).ob; r.pz = o.z - 6; r.px = 0; for (const s of r.obs) if (s.ob !== o) s.done = true }, kind)
   await p.waitForFunction(() => !!(window as any).lj.run.dead, null, { timeout: 15000 }).catch(() => console.log(kind, 'did not die'))
-  for (const [i, ms] of [[0, 300], [1, 700], [2, 900]] as const) {
+  for (const [i, ms] of (process.env.SHOTS ? process.env.SHOTS.split(',').map((v, k) => [k, Number(v)]) : [[0, 300], [1, 700], [2, 900]]) as [number, number][]) {
     await p.waitForTimeout(ms)
     await p.screenshot({ path: `/tmp/death-${kind}-${i}.png` })
   }

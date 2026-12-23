@@ -182,6 +182,7 @@ export class World {
   private punch = 0
   /** Slowed time since the run ended, and the bees that come for him. */
   private deathT = 0
+  private replayT = 0
   private rotMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
   private deathSwarm: { body: InstancedMesh; wings: InstancedMesh } | null = null
   private fill = new DirectionalLight('#fff4e6', 0.6)
@@ -920,7 +921,17 @@ export class World {
   }
 
   /** Draws one frame. menu: slow fly-along view without the run moving. */
-  render(run: Run, dt: number, deadFor: number, menu: boolean): void {
+  /** A slow-motion replay of the last moments is about to play: he runs again from there, seen from close by. */
+  startReplay(): void {
+    this.man.land()
+    this.snap = true
+    this.replayT = 0
+  }
+
+  /** In the replay, just before the hit: he reacts to what is coming at him. */
+  react(why: string): void { this.man.die(why) }
+
+  render(run: Run, dt: number, deadFor: number, menu: boolean, replay?: string): void {
     this.time += dt
     const t = run.t
     // react to new run events
@@ -967,7 +978,9 @@ export class World {
     m.slide(bodyHeight(run) === LOW && !run.dead)
     m.update(dt)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
-    if (this.coins) this.coins.visible = !run.dead
+    if (this.coins) this.coins.visible = !run.dead && !replay
+    // in the bees' replay he stays on the boards (in play he runs off the edge to get away from them)
+    if (replay === 'bees' || replay === 'hive') m.root.position.set(Math.max(-(HALF - 0.6), Math.min(HALF - 0.6, m.root.position.x)), Math.max(0, m.root.position.y), m.root.position.z)
     // the little black dots of the traps' swarms would spoil the close-up
     for (const v of this.views) if (v.swarm) v.swarm.visible = !run.dead
     if (run.dead) {
@@ -1181,7 +1194,15 @@ export class World {
     const py = Math.max(run.py, -6)
     let target = new Vector3(X(run.px) * 0.45, Math.max(0, py) * 0.4 + up, run.pz - back)
     let look = new Vector3(X(run.px) * 0.5, 1 + Math.max(0, py) * 0.3, run.pz + 7)
-    if (run.dead && deadFor > 0) {
+    if (replay) {
+      // the replay: a low, close angle from the side the trap comes at him, drifting in as the moment comes
+      this.replayT += dt
+      const h = this.man.root.position
+      const side = replay === 'tree' ? new Vector3(3.6, 1.4, 3.2) : replay === 'bees' || replay === 'hive' ? new Vector3(1.3, 2.3, -3.4)
+        : replay === 'gap' || replay === 'rot' ? new Vector3(3.2, 1.2, 1.6) : new Vector3(-2.6, 1.3, 3.0)
+      target = h.clone().add(side.multiplyScalar(1 - Math.min(0.3, this.replayT * 0.7)))
+      look = h.clone().add(new Vector3(0, 1.0, replay === 'tree' ? 0.6 : replay === 'bees' || replay === 'hive' ? 2.5 : 1.2))
+    } else if (run.dead && deadFor > 0) {
       // a cut to a close-up that fits what got him, then a slow push in
       const h = this.man.root.position
       const d = this.deathT, push = 1 - Math.min(0.35, d * 0.25)

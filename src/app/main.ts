@@ -33,7 +33,17 @@ let levelIdx = Math.min(save.unlocked, LEVEL_COUNT - 1)
 let screen: Screen = 'title'
 let deadFor = 0
 /** Seconds of the slow-motion death shot before the card. */
-const DEATH_SHOT = Number(params.get('cine') ?? 2.1)
+const DEATH_SHOT = Number(params.get('cine') ?? 1.7)
+/** The last moments of the run, kept to replay in slow motion when he dies (the trap coming at him, then the hit). */
+const REPLAY_SEC = 1.0, REPLAY_SPEED = 0.3
+let history: { snap: Run; dt: number }[] = []
+let replay: { frames: { snap: Run; dt: number }[]; i: number; acc: number; why: string; reacted: boolean } | null = null
+const snapshot = (r: Run): Run => {
+  const { level, ...rest } = r
+  const c = structuredClone(rest) as Run
+  c.level = level
+  return c
+}
 let acc = 0
 let queued: Act = 'none'
 let bot = params.has('bot')
@@ -244,6 +254,8 @@ function renderHud(): void {
 
 async function startLevel(i: number): Promise<void> {
   if (adRunning) return
+  history = []
+  replay = null
   // the portal decides whether a break really shows an ad (Poki and CrazyGames pace them); none before the first level
   gamesPlayed++
   // short levels and quick retries: at most one break every 2 minutes of our own, whatever the portal would allow
@@ -355,6 +367,8 @@ canvas.addEventListener('pointerdown', (e) => {
   down = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false }
   if (adRunning) return
   if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4) void startLevel(levelIdx)
+  // a tap during the replay or the slow-motion shot skips straight to the card
+  else if (screen === 'dead' && document.body.classList.contains('cine')) { replay = null; deadFor = Math.max(deadFor, DEATH_SHOT) }
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!down || down.id !== e.pointerId || down.swiped || screen !== 'play') return
@@ -439,6 +453,11 @@ function frame(now: number): void {
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }
+    if (!bot) {
+      history.push({ snap: snapshot(run), dt })
+      let total = 0
+      for (let k = history.length - 1; k >= 0; k--) { total += history[k]!.dt; if (total > REPLAY_SEC) { history = history.slice(k); break } }
+    }
     if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins }
     if (run.won) {
       save.wood += run.wood
@@ -458,18 +477,34 @@ function frame(now: number): void {
       screen = 'dead'
       platform.gameplayStop()
       deadFor = 0
-      // a slow-motion close-up of what got him, with cinema bars, before the card
+      // like a fighting game's finishing move: cinema bars, the last second replayed in slow motion from a close angle,
+      // then the hit itself in slow motion, before the card
       document.body.classList.add('cine')
-      setTimeout(() => { if (screen === 'dead') { document.body.classList.remove('cine'); show('dead') } }, DEATH_SHOT * 1000)
+      if (!bot && history.length > 2) { replay = { frames: history, i: 0, acc: 0, why: run.dead, reacted: false }; world.startReplay() }
+      history = []
     }
     updateHud()
-  } else if (screen === 'dead') {
+  } else if (screen === 'dead' && !replay) {
     deadFor += dt
     if (bot && deadFor > 1.2) void startLevel(levelIdx)
+    if (deadFor >= DEATH_SHOT && document.body.classList.contains('cine') && !document.querySelector('.card')) { document.body.classList.remove('cine'); show('dead') }
   }
   const menu = screen === 'title' || screen === 'levels' || screen === 'shop' || (screen === 'settings' && settingsBack === 'title')
   const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
-  world.render(run, frozen ? 0 : dt * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
+  if (replay && screen === 'dead') {
+    // show the kept frames at a fraction of their speed; each frame's events (a swing, a jump) only once
+    const f = replay.frames[replay.i]!
+    world.render(f.snap, dt * REPLAY_SPEED, 0, false, replay.why)
+    f.snap.events = []
+    // he sees it coming: arms up as the tree comes down, swatting as the bees arrive
+    if (!replay.reacted && (replay.why === 'tree' || replay.why === 'bees' || replay.why === 'hive') && replay.i / replay.frames.length > 0.62) { replay.reacted = true; world.react(replay.why) }
+    replay.acc += dt * REPLAY_SPEED
+    while (replay && replay.acc >= replay.frames[replay.i]!.dt) {
+      replay.acc -= replay.frames[replay.i]!.dt
+      replay.i++
+      if (replay.i >= replay.frames.length) replay = null
+    }
+  } else world.render(run, frozen ? 0 : dt * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
   run.events.length = 0
   requestAnimationFrame(frame)
 }
@@ -512,7 +547,7 @@ async function boot(): Promise<void> {
   platform.loadingStop()
   show(bot ? 'play' : 'title')
   requestAnimationFrame(frame)
-  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen } })
+  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor } })
 }
 
 void boot()
