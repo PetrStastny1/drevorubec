@@ -94,6 +94,8 @@ export interface Run {
   hint: Hint | null
   /** Rotten planks look different once one has given way under you. */
   seenRotten: boolean
+  /** A rotten plank broke under him: no ground until he has fallen (or is revived). */
+  sinking: boolean
   /** Events since the renderer last read them. */
   events: RunEvent[]
 }
@@ -109,6 +111,7 @@ export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR)
     dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
+    sinking: false,
   }
 }
 
@@ -228,7 +231,7 @@ function move(run: Run, dt: number): void {
     run.vy = 0
   }
   if (run.veering && run.px < -3.6 && run.py < -0.6) return die(run, 'bees')
-  if (run.py < -1.2) return die(run, run.veering ? 'bees' : run.obs.some((s) => s.broke) ? 'rot' : 'gap')
+  if (run.py < -1.2) return die(run, run.veering ? 'bees' : run.sinking ? 'rot' : 'gap')
   if (run.pz >= run.level.finish) {
     run.won = true
     run.events.push('win')
@@ -237,6 +240,8 @@ function move(run: Run, dt: number): void {
 
 function onGround(run: Run): boolean {
   if (run.veering && run.px < -2.8) return false
+  // a rotten plank gave way under him: he goes down with it, however fast he runs
+  if (run.sinking) return false
   for (const s of run.obs) {
     const o = s.ob
     if (o.kind === 'gap' && run.pz > o.z + 0.25 && run.pz < o.z + o.len - 0.25) return false
@@ -245,6 +250,7 @@ function onGround(run: Run): boolean {
         s.broke = true
         s.t0 = run.t
         run.seenRotten = true
+        run.sinking = true
         run.events.push('plank')
       }
       if (s.broke) return false
@@ -457,7 +463,7 @@ export function revive(run: Run): boolean {
   for (const s of run.obs) {
     const o = s.ob
     if (o.z + o.len < run.pz - 2 || o.z > run.pz + 4) continue
-    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false }
+    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false; run.sinking = false }
     if (!s.done) { s.done = true; s.t0 = run.t }
     s.triggered = true
   }

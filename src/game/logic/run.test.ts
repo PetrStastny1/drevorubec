@@ -227,3 +227,11 @@ test('every level can be finished by a player who acts up to 0.2 s late', async 
   for (let i = 0; i < levels().length; i++) for (let k = 0; k < 3; k++) if (!humanPlay(i, 77 + i * 13 + k, 0.2)) { failed.push(i + 1); break }
   assert.deepEqual(failed, [])
 })
+
+test('a rotten plank drops you even at top speed', () => {
+  for (const speed of [6, 9, 11.2]) {
+    const run = startRun({ coins: [], place: 0, speed, finish: 60, obs: [{ kind: 'rot', z: 20, len: 2.4, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
+    runUntil(run, (r) => !!r.dead || r.won)
+    assert.equal(run.dead, 'rot', `speed ${speed}`)
+  }
+})
