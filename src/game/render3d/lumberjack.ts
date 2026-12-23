@@ -23,8 +23,6 @@ const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 const GRIP = fit('grip', [2.4, 2])
 // share of the walkway's speed the feet keep up with (1: no sliding at all)
 const STRIDE = fit('stride', [0.85])[0]!
-// how the long axes (modelled standing) are laid down along x like the hatchets
-const LONGROT = fit('longrot', [Math.PI, 0, -Math.PI / 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -77,7 +75,7 @@ function recolour(m: MeshStandardMaterial, shirt: { value: Color }, pants: { val
 
 export async function loadLumberjack(): Promise<() => Man> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const names = ['lumberjack', 'axe_pro', 'axe_master', 'axe_long', 'axe_legend', 'helmet_pro', 'helmet_master'] as const
+  const names = ['lumberjack', 'axe_pro', 'axe_master', 'helmet_pro', 'helmet_master'] as const
   const files = await Promise.all(names.map((n) => loader.loadAsync(url(n))))
   const [body, ...gear] = files
   const piece = Object.fromEntries(names.slice(1).map((n, i) => [n, gear[i]!.scene])) as Record<string, Group>
@@ -152,17 +150,10 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       g.userData.ws = bone.getWorldScale(new Vector3()).x
       return g
     }
-    // the shop's axes, all Meshy: hatchets for the first three steps, then the long felling axes from Petr's sheet
-    // (green grip, then black-and-orange composite). The long ones were modelled standing up: turned to lie like the others.
+    // the shop's axes: the Meshy ones; the Copper and Forge steps are the same axes in their own finish (below)
     const axeFit = (l: number) => [AXE[0]!, AXE[1]!, AXE[2]!, AXE[3]!, AXE[4]!, AXE[5]!, l, AXE[7]!]
-    const lying = (src: Object3D) => {
-      const w = new Group(), c = src.clone(true)
-      c.rotation.set(LONGROT[0]!, LONGROT[1]!, LONGROT[2]!)
-      w.add(c)
-      return w
-    }
-    const axes = ([['axe_pro', 0.85], ['axe_pro', 0.85], ['axe_master', 0.85], ['axe_long', 1.4], ['axe_legend', 1.45]] as const).map(([n, l]) => {
-      const g = hang(bones.RightHand!, n === 'axe_long' || n === 'axe_legend' ? lying(piece[n]!) : piece[n]!, axeFit(l))
+    const axes = ([['axe_pro', 0.85], ['axe_pro', 0.85], ['axe_master', 0.85], ['axe_master', 0.9], ['axe_master', 0.95]] as const).map(([n, l]) => {
+      const g = hang(bones.RightHand!, piece[n]!, axeFit(l))
       g.userData.len = l
       // a long axe is held low on its handle
       g.userData.grip = l > 1 ? 0.4 : null
@@ -208,7 +199,12 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     }
     const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
     // helmets from the Master one: Golden is a gold shell with a dark rim, Legendary a gunmetal shell with a rim that glows blue
-    helmets.push(axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hgold', 'vec3(0.3, 0.16, 0.07)', 'vec3(1.5, 1.08, 0.28)', 'vec3(0.0)'), axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hlegend', 'vec3(0.1, 0.6, 1.0)', 'vec3(0.2, 0.22, 0.27)', 'vec3(0.05, 0.45, 0.9)', true))
+    // Copper: a copper shell with a dark rim; Forge: a black iron shell whose rim glows like embers
+    helmets.push(axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hcopper', 'vec3(0.18, 0.1, 0.06)', 'vec3(1.05, 0.46, 0.19)', 'vec3(0.0)'), axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hforge', 'vec3(0.6, 0.15, 0.02)', 'vec3(0.13, 0.12, 0.12)', 'vec3(0.9, 0.22, 0.02)', true))
+    // and the axes: Copper, a copper head on a dark leather-wrapped handle; Forge, an obsidian-black head with an edge
+    // glowing like metal fresh from the fire, on a charred handle
+    axeLook(axes[3]!, 'acopper', 'vec3(0.16, 0.09, 0.05)', 'vec3(0.95, 0.42, 0.17)', 'vec3(0.0)')
+    axeLook(axes[4]!, 'aforge', 'vec3(0.09, 0.07, 0.06)', 'vec3(0.14, 0.13, 0.14)', 'vec3(1.1, 0.28, 0.02)')
     let gearNow = { axe: 0, helmet: 0, boots: 0 }
 
     const fingers = ['Index', 'Middle', 'Ring'].flatMap((f) => [1, 2, 3].map((n) => bones[`RightHand${f}${n}`])).filter((b): b is Bone => !!b)
@@ -251,7 +247,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
     const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
-    const startRun = (fade: number) => { fast = speedNow > 6.5; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
+    const startRun = (fade: number) => { fast = speedNow > 8.5; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
@@ -419,7 +415,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         axes.forEach((a, i) => { a.visible = i === gearNow.axe })
         helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })
         bootOn.value = gearNow.boots > 0 ? 1 : 0
-        bootU.value.set(['#38383c', '#38383c', '#3f7a2c', '#c9921a', '#2b3140'][gearNow.boots]!)
+        bootU.value.set(['#38383c', '#38383c', '#3f7a2c', '#9a5228', '#1d1b1b'][gearNow.boots]!)
       },
       wear(shirt, pants) { shirtU.value.set(shirt); pantsU.value.set(pants) },
       slide(on) { slideOn = on },
