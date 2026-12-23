@@ -203,3 +203,19 @@ test('level 5: waiting at the first hive says what to do', () => {
   runUntil(run, (r) => r.hint === 'hive' || !!r.dead || r.won, (r) => botAct(r))
   assert.equal(run.hint, 'hive')
 })
+
+test('chopping pays: 2, 3, 4 coins for logs in a row, and a swing at nothing starts again', () => {
+  const obs = [20, 32, 44, 70].map((z) => ({ kind: 'log' as const, z, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }))
+  const run = startRun({ coins: [], place: 0, speed: 8, finish: 90, obs })
+  const pays: number[] = []
+  let swung = false, had = 0
+  runUntil(run, (r) => !!r.dead || r.won, (r) => {
+    if (r.coins > had) { pays.push(r.coins - had); had = r.coins }
+    if (!swung && r.pz > 55) { swung = true; return 'chop' }
+    return r.obs.some((s) => !s.done && s.ob.z - r.pz > 0.3 && s.ob.z - r.pz < 2.5) ? 'chop' : 'none'
+  })
+  assert.equal(run.won, true)
+  assert.deepEqual(pays, [2, 3, 4, 2])
+  assert.equal(run.coins, 11)
+  assert.equal(run.picked, 0)
+})

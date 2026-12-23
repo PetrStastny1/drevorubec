@@ -16,9 +16,9 @@ test('stars: one for the finish, more for coins, three only without a knock', as
   const run = playLevel(levels()[0]!)
   const { starsFor } = await import('./rewards.ts')
   assert.equal(run.won, true)
-  const share = run.coins / run.level.coins.length
+  const share = run.picked / run.level.coins.length
   assert.equal(starsFor(run), share >= 0.85 ? 3 : share >= 0.5 ? 2 : 1)
-  run.coins = run.level.coins.length
+  run.picked = run.level.coins.length
   assert.equal(starsFor(run), 3)
   run.revived = true
   assert.equal(starsFor(run), 2)

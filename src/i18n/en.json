@@ -133,5 +133,6 @@
   "tipkey.swing": "Watch the log and run past when it's on the other side.",
   "die.ironrun": "You ran into the iron log",
   "tip.ironrun": "Jump the dark iron log: swipe up.",
-  "tipkey.ironrun": "Jump the dark iron log: up arrow."
+  "tipkey.ironrun": "Jump the dark iron log: up arrow.",
+  "help.coins": "Every chopped log pays coins, chops in a row pay more"
 }

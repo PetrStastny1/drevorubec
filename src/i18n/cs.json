@@ -133,5 +133,6 @@
   "tipkey.swing": "Sleduj kmen a proběhni, když je na druhé straně.",
   "die.ironrun": "Narazil jsi do železného kmene",
   "tip.ironrun": "Tmavý železný kmen přeskoč: přejeď nahoru.",
-  "tipkey.ironrun": "Tmavý železný kmen přeskoč: šipka nahoru."
+  "tipkey.ironrun": "Tmavý železný kmen přeskoč: šipka nahoru.",
+  "help.coins": "Každý rozseknutý kmen = mince, sekání v řadě dá víc"
 }

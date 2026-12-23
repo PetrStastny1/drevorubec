@@ -51,7 +51,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin'
 
 export interface Run {
   level: Level
@@ -73,6 +73,11 @@ export interface Run {
   won: boolean
   wood: number
   coins: number
+  /** Coins picked up from the air (stars count these), as against coins earned by chopping. */
+  picked: number
+  /** Logs chopped in a row (a swing at nothing or a knock ends it), and what the last chop paid. */
+  chopStreak: number
+  lastChop: number
   /** Which of the level's coins are taken. */
   taken: boolean[]
   /** Knocks the helmet can still take this run. */
@@ -101,7 +106,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
-    dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
+    dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
   }
@@ -166,7 +171,7 @@ export function step(run: Run, act: Act): void {
   }
   if (run.chopUntil > run.t && tryChop(run)) run.chopUntil = -1
   // every tap swings the axe, even at nothing (during the chop hint it swings when the log is in reach)
-  else if (act === 'chop' && run.hint !== 'chop') swing(run)
+  else if (act === 'chop' && run.hint !== 'chop') { if (run.t - run.swungAt >= 0.3) run.chopStreak = 0; swing(run) }
 
   const dt = DT
   run.t += dt
@@ -184,6 +189,7 @@ function pickCoins(run: Run): void {
     if (Math.abs(c.lane * LANE_W - run.px) < 0.85 && Math.abs(run.py + BODY - c.y) < 0.8) {
       run.taken[i] = true
       run.coins++
+      run.picked++
       run.events.push('coin')
     }
   }
@@ -195,6 +201,7 @@ function hit(run: Run, why: Death, s: ObState): void {
   if (run.shield > 0) {
     // the helmet takes it and the obstacle breaks, so nothing is ever run through
     run.shield--
+    run.chopStreak = 0
     s.done = true
     s.t0 = run.t
     run.events.push('bonk')
@@ -264,7 +271,11 @@ function tryChop(run: Run): boolean {
       best.done = true
       best.t0 = run.t
       run.wood++
-      run.events.push('chop')
+      // every log chopped pays, and chops in a row pay more (2, 3, 4, 5 coins)
+      run.chopStreak++
+      run.lastChop = Math.min(5, 1 + run.chopStreak)
+      run.coins += run.lastChop
+      run.events.push('chop', 'chopcoin')
       if (run.hint === 'chop') run.hint = null
       break
     case 'iron':
@@ -280,6 +291,9 @@ function tryChop(run: Run): boolean {
       else {
         best.done = true
         best.t0 = run.t
+        run.coins += 8
+        run.lastChop = 8
+        run.events.push('chopcoin')
         run.stopAtZ = Infinity
         run.events.push('hive')
       }

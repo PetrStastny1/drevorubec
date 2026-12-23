@@ -127,6 +127,7 @@ function show(next: Screen): void {
             <div>${icon('arrowBigUp')} ${t(keyboard ? 'keys.jump' : 'help.jump')}</div>
             <div>${icon('moveHorizontal')} ${t(keyboard ? 'keys.dodge' : 'help.dodge')}</div>
             <div>${icon('arrowBigDown')} ${t(keyboard ? 'keys.slide' : 'help.slide')}</div>
+            <div>${icon('coins')} ${t('help.coins')}</div>
           </div>
           <button class="btn small ${resetArmed ? 'danger' : ''}" data-act="reset">${t(resetArmed ? 'resetSure' : 'resetProgress')}</button>
           <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
@@ -206,6 +207,15 @@ let shopBack: Screen = 'title'
 function placeName(i: number): string {
   const [place, time] = themeFor(i).key.split('-') as [string, string | undefined]
   return time ? `${t(`where.${place}`)} · ${t(`when.${time}`)}` : t(`where.${place}`)
+}
+
+/** A short '+3' that floats up from the lumberjack when a chop pays. */
+function popCoins(n: number): void {
+  const el = document.createElement('div')
+  el.className = 'pop'
+  el.innerHTML = `+${n} ${icon('coins')}`
+  hud.append(el)
+  setTimeout(() => el.remove(), 900)
 }
 
 function renderHud(): void {
@@ -408,6 +418,7 @@ function frame(now: number): void {
       if (e === 'die') { if (run.dead === 'iron') sound.clang(); else sound.fail() }
       if (e === 'win') sound.win()
       if (e === 'coin') sound.coin()
+      if (e === 'chopcoin') { sound.coin(); popCoins(run.lastChop) }
       if (e === 'bonk') sound.clang()
       if (e === 'spill') sound.land()
       if (e === 'slide') sound.swing()
