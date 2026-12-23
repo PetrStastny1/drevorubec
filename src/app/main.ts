@@ -215,6 +215,9 @@ function placeName(i: number): string {
 function popCoins(n: number): void {
   const el = document.createElement('div')
   el.className = 'pop'
+  // over the lumberjack's head, wherever he is on screen
+  const at = world.heroOnScreen()
+  if (at) { el.style.left = `${at.x}px`; el.style.top = `${at.y}px` }
   el.innerHTML = `+${n} ${icon('coins')}`
   hud.append(el)
   setTimeout(() => el.remove(), 900)
@@ -416,7 +419,8 @@ function frame(now: number): void {
       if (e === 'jump') sound.jump()
       if (e === 'land') sound.land()
       if (e === 'bees') sound.bees()
-      if (e === 'tree') sound.thud()
+      if (e === 'tree') sound.creak()
+      if (e === 'treeland') sound.thud()
       if (e === 'die') { if (run.dead === 'iron') sound.clang(); else sound.fail() }
       if (e === 'win') sound.win()
       if (e === 'coin') sound.coin()

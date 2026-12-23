@@ -118,7 +118,7 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
   .layer.title .logo { align-self: center; }
   .layer.title .wood { align-self: flex-end; margin-right: 110px; }
 }
-.pop { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); font-size: var(--text-l); font-weight: var(--w-display); color: var(--honey);
+.pop { position: fixed; left: 50%; top: 58%; -webkit-text-stroke: 1px rgba(60, 30, 5, 0.9); color: #ffe27a; transform: translateX(-50%); font-size: var(--text-l); font-weight: var(--w-display); color: var(--honey);
   text-shadow: 0 2px 0 rgba(60, 35, 10, 0.8), 0 0 12px rgba(0, 0, 0, 0.4); display: flex; gap: 6px; align-items: center; pointer-events: none; animation: rise 0.9s ease-out forwards; }
 .pop .icon { width: 1.1em; height: 1.1em; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 10px) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } to { opacity: 0; transform: translate(-50%, -70px) scale(1); } }

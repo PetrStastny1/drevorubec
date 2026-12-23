@@ -51,7 +51,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland'
 
 export interface Run {
   level: Level
@@ -169,9 +169,11 @@ export function step(run: Run, act: Act): void {
     run.lane = clamp(run.lane + (act === 'left' ? -1 : 1), -1, 1)
     if (run.hint === 'dodge') run.hint = null
   }
+  // a tap that waited for a log and chopped nothing ends the streak
+  if (run.chopUntil > 0 && run.t > run.chopUntil) { run.chopUntil = -1; run.chopStreak = 0 }
   if (run.chopUntil > run.t && tryChop(run)) run.chopUntil = -1
   // every tap swings the axe, even at nothing (during the chop hint it swings when the log is in reach)
-  else if (act === 'chop' && run.hint !== 'chop') { if (run.t - run.swungAt >= 0.3) run.chopStreak = 0; swing(run) }
+  else if (act === 'chop' && run.hint !== 'chop') swing(run)
 
   const dt = DT
   run.t += dt
@@ -393,7 +395,7 @@ function hazards(run: Run): void {
           // the first time, say what to do while it falls
           if (o.tutorial && !run.hint) run.hint = 'dodge'
         }
-        if (s.triggered && !s.landed && treeFall(run, s) >= 1) { s.landed = true; s.landedAt = run.t }
+        if (s.triggered && !s.landed && treeFall(run, s) >= 1) { s.landed = true; s.landedAt = run.t; run.events.push('treeland') }
         // it crushes what is under it as it lands, then breaks through the rail and tumbles off the walkway,
         // so dodging either way is safe and nothing is left lying across the other lanes
         if (s.landed && run.t - s.landedAt > TREE_CRUSH) s.broke = true

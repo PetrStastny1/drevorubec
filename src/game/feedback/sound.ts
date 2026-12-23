@@ -57,6 +57,8 @@ export class Sound {
   jump(): void { this.tone(0, 0.18, 300, 620, 0.2, 'triangle') }
   land(): void { this.noise(0, 0.08, 300, 1, 0.5, 'lowpass') }
   bees(): void { this.tone(0, 0.9, 220, 240, 0.12, 'sawtooth'); this.tone(0.05, 0.9, 233, 260, 0.1, 'sawtooth') }
+  /** A tree giving way: a slow, wobbling creak. */
+  creak(): void { for (let i = 0; i < 4; i++) this.tone(i * 0.13, 0.16, 140 + i * 25, 95 + i * 20, 0.22, 'sawtooth') }
   thud(): void { this.tone(0, 0.4, 90, 40, 0.8); this.noise(0, 0.3, 200, 0.7, 0.8, 'lowpass') }
   clang(): void { this.tone(0, 0.6, 880, 860, 0.35, 'square'); this.tone(0, 0.6, 1320, 1300, 0.2) }
   fail(): void { this.tone(0, 0.35, 330, 160, 0.3, 'triangle') }

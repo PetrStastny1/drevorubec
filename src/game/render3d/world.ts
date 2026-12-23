@@ -263,6 +263,14 @@ export class World {
   }
 
   // ---------- per level ----------
+  /** Where the top of the lumberjack's head is on screen, in CSS pixels. */
+  heroOnScreen(): { x: number; y: number } | null {
+    if (!this.man) return null
+    const p = this.man.root.position.clone().add(new Vector3(0, 2.2, 0)).project(this.camera)
+    const r = this.renderer.domElement.getBoundingClientRect()
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
+  }
+
   /** For slow phones: fewer pixels and no shadows. */
   lowerQuality(): void {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))

@@ -212,7 +212,8 @@ test('chopping pays: 2, 3, 4 coins for logs in a row, and a swing at nothing sta
   runUntil(run, (r) => !!r.dead || r.won, (r) => {
     if (r.coins > had) { pays.push(r.coins - had); had = r.coins }
     if (!swung && r.pz > 55) { swung = true; return 'chop' }
-    return r.obs.some((s) => !s.done && s.ob.z - r.pz > 0.3 && s.ob.z - r.pz < 2.5) ? 'chop' : 'none'
+    // tap a little early, as people do: the tap waits for the log
+    return r.obs.some((s) => !s.done && s.ob.z - r.pz > 3 && s.ob.z - r.pz < 4) ? 'chop' : 'none'
   })
   assert.equal(run.won, true)
   assert.deepEqual(pays, [2, 3, 4, 2])
