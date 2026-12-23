@@ -176,6 +176,7 @@ export class World {
       lantern: new MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffae3a', emissiveIntensity: 1.4 }),
       chip: new MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.8 }),
       chipDark: new MeshStandardMaterial({ color: '#3a3330', roughness: 0.8 }),
+      wood: new MeshStandardMaterial({ color: '#e2b46a', roughness: 0.75 }),
       sign: new MeshStandardMaterial({ map: this.tex.sign, roughness: 0.8 }),
       rot: new MeshStandardMaterial({ map: this.tex.crack, color: '#8f9a6a', roughness: 1 }),
       leafGreen: new MeshLambertMaterial({ color: '#3f8a3a', flatShading: true }),
@@ -971,6 +972,24 @@ export class World {
     }
   }
 
+  /** The log splits: long splinters of fresh wood and bark spin up high, out to the sides and back towards you. */
+  private splinters(at: Vector3, more: number): void {
+    const r = Math.random
+    const n = Math.round(18 * more * this.quality)
+    for (let i = 0; i < n; i++) {
+      const mat = i % 3 === 0 ? this.mats.chipDark : i % 3 === 1 ? this.mats.chip : this.mats.wood
+      const mesh = new Mesh(this.chipGeo, mat)
+      const big = r() < 0.25
+      mesh.scale.set(0.04 + r() * 0.05, 0.03 + r() * 0.03, (big ? 0.28 : 0.12) + r() * 0.2)
+      mesh.position.copy(at).add(new Vector3((r() - 0.5) * 0.8, 0.1 + r() * 0.4, (r() - 0.5) * 0.4))
+      mesh.rotation.set(r() * 6, r() * 6, r() * 6)
+      mesh.castShadow = false
+      this.scene.add(mesh)
+      const side = r() < 0.5 ? -1 : 1
+      this.chips.push({ mesh, v: new Vector3(side * (1.5 + r() * 5), 4.5 + r() * 5.5, -3.5 + r() * 3.5).multiplyScalar(0.8 + 0.2 * more), spin: new Vector3(r() * 22, r() * 22, r() * 22), life: 1.1 + r() * 0.8 })
+    }
+  }
+
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
@@ -1029,6 +1048,7 @@ export class World {
         const more = 1 + Math.min(4, c.streak) * 0.25
         this.burst(at, Math.round(24 * more), this.mats.chip, 1.1 * more)
         this.burst(at, Math.round(10 * more), this.mats.chipDark, 0.9)
+        this.splinters(at, more)
         this.burst(at, 12, this.mats.dust, 0.5)
         this.shake = Math.max(this.shake, 0.12 + 0.03 * Math.min(4, c.streak))
         this.punch = 1
@@ -1230,6 +1250,7 @@ export class World {
       c.mesh.position.addScaledVector(c.v, dt)
       c.mesh.rotation.x += c.spin.x * dt
       c.mesh.rotation.y += c.spin.y * dt
+      c.mesh.rotation.z += c.spin.z * dt
       if (c.mesh.position.y < 0.02 && c.v.y < 0 && Math.abs(c.mesh.position.x) < HALF) { c.mesh.position.y = 0.02; c.v.multiplyScalar(0.35); c.v.y = Math.abs(c.v.y) * 0.4 }
       if (c.life <= 0) { this.scene.remove(c.mesh); this.chips.splice(i, 1) }
     }
