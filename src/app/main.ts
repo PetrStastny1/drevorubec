@@ -419,7 +419,7 @@ function frame(now: number): void {
       if (run.dead || run.won) break
     }
     for (const e of run.events) {
-      if (e === 'chop') sound.chop()
+      if (e === 'chop') sound.chop(run.chopStreak)
       if (e === 'swing') sound.swing()
       if (e === 'jump') sound.jump()
       if (e === 'land') sound.land()

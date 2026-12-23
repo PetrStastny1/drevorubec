@@ -52,7 +52,14 @@ export class Sound {
     o.start(t0)
     o.stop(t0 + len + 0.02)
   }
-  chop(): void { this.noise(0, 0.12, 900, 1.2, 1.2); this.tone(0, 0.12, 180, 90, 0.5, 'triangle') }
+  /** The axe biting wood: a sharp crack, a deep thunk and a woody knock, a touch higher in a streak. */
+  chop(streak = 0): void {
+    const up = 1 + Math.min(4, streak) * 0.06
+    this.noise(0, 0.05, 3200 * up, 2, 1.0, 'bandpass')
+    this.noise(0, 0.14, 900, 1.2, 1.1)
+    this.tone(0, 0.16, 190 * up, 70, 0.6, 'triangle')
+    this.tone(0.02, 0.09, 520 * up, 380, 0.25, 'square')
+  }
   swing(): void { this.noise(0, 0.15, 2400, 0.8, 0.25, 'highpass') }
   jump(): void { this.tone(0, 0.18, 300, 620, 0.2, 'triangle') }
   land(): void { this.noise(0, 0.08, 300, 1, 0.5, 'lowpass') }

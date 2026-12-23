@@ -125,6 +125,7 @@ export class World {
       rim: new MeshBasicMaterial({ color: '#2a1a10' }),
       stone: new MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }),
       logDeck: new MeshStandardMaterial({ map: this.tex.bark, color: '#ffffff', roughness: 0.9 }),
+      dust: new MeshBasicMaterial({ color: '#fff3dc', transparent: true, opacity: 0.8 }),
       gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
     }
     this.buildSky()
@@ -140,6 +141,7 @@ export class World {
   private themeKey = ''
   private theme: Theme = themeFor(0)
   private wasMenu = false
+  private punch = 0
   private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#c8231b', '#2f4a6b']
 
@@ -780,16 +782,21 @@ export class World {
       if (e === 'swing') this.man.swing()
       if (e === 'jump') this.man.jump()
       if (e === 'land') this.man.land()
-      if (e === 'die') { this.man.die(); this.shake = 0.35 }
+      if (e === 'die') { this.man.die(run.dead ?? undefined); this.shake = 0.35 }
       if (e === 'revive') { this.man.land(); this.snap = true }
       if (e === 'win') this.man.idle()
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
       if (e === 'chop') {
+        // the axe bites: chips and dark bark fly, a puff of sawdust, a jolt and a little camera punch; bigger in a streak
         const at = new Vector3(X(run.px), 0.6, run.pz + 1.2)
-        this.burst(at, 18, this.mats.chip, 1)
-        this.burst(at, 8, this.mats.chipDark, 0.8)
-        this.shake = Math.max(this.shake, 0.15)
+        const more = 1 + Math.min(4, run.chopStreak) * 0.25
+        this.burst(at, Math.round(24 * more), this.mats.chip, 1.1 * more)
+        this.burst(at, Math.round(10 * more), this.mats.chipDark, 0.9)
+        this.burst(at, 12, this.mats.dust, 0.5)
+        this.shake = Math.max(this.shake, 0.12 + 0.03 * Math.min(4, run.chopStreak))
+        this.punch = 1
+        this.man.bite()
       }
     }
 
@@ -813,8 +820,8 @@ export class World {
         const k = t - s.t0
         v.parts.forEach((p, j) => {
           const sx = j === 0 ? -1 : 1
-          p.position.set(X(sx * (HALF / 2 + k * 6)), 0.38 + k * 4 - k * k * 12, k * 2)
-          p.rotation.z = sx * k * 4
+          p.position.set(X(sx * (HALF / 2 + k * 6.5)), 0.38 + k * 5.5 - k * k * 13, k * 3)
+          p.rotation.set(-k * 3, sx * k * 1.5, sx * k * 5)
         })
         if (k > 1.4) v.root.visible = false
       }
@@ -945,7 +952,8 @@ export class World {
 
     // camera
     const portrait = this.camera.aspect < 1
-    this.camera.fov = portrait ? 66 : 55
+    this.punch = Math.max(0, this.punch - dt * 7)
+    this.camera.fov = (portrait ? 66 : 55) - this.punch * 3.5
     const back = portrait ? 7.2 : 6.6, up = portrait ? 4.6 : 4.0
     const py = Math.max(run.py, -6)
     let target = new Vector3(X(run.px) * 0.45, Math.max(0, py) * 0.4 + up, run.pz - back)

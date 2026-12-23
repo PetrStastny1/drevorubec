@@ -1,7 +1,7 @@
 // The hero of Timber Trap after the owner's design: a stocky low-poly lumberjack of soft rounded shapes with short legs,
 // a big red beard and a smile, heavy boots, a red-and-black check shirt, a yellow hat and a broad axe. Every limb is its own group, animated in code
 // (run, four chops, jump, slide, a fall, standing on the menus). Faces +z, feet at y = 0, about 1.9 m to the hat.
-import { Color, CylinderGeometry, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material } from 'three'
+import { Color, CylinderGeometry, OctahedronGeometry, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material } from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
 export interface Man {
@@ -11,7 +11,10 @@ export interface Man {
   swing(): void
   jump(): void
   land(): void
-  die(): void
+  /** The end of a run, played as a comic fall that fits what got him. */
+  die(why?: string): void
+  /** A short freeze of the swing when the axe bites (the run goes on). */
+  bite(): void
   idle(): void
   /** The axe, hidden for the iron log gag. */
   axe: Object3D
@@ -176,6 +179,19 @@ export function makeHero(): Man {
   // hair at the back under the hat
   part(head, soft(0.45, 0.2, 0.14, 0.06), beardM, 0, 0.3, -0.16)
 
+  // cartoon stars that circle his head after a knock
+  const stars = new Group()
+  stars.position.y = 0.72
+  head.add(stars)
+  const starM = new MeshStandardMaterial({ color: '#ffd84a', emissive: '#7a5a00', roughness: 0.5 })
+  for (let i = 0; i < 3; i++) {
+    const st = new Mesh(new OctahedronGeometry(0.07, 0), starM)
+    const a = (i / 3) * Math.PI * 2
+    st.position.set(Math.cos(a) * 0.3, Math.sin(a * 2) * 0.03, Math.sin(a) * 0.3)
+    stars.add(st)
+  }
+  stars.visible = false
+
   // the yellow hat: a brim that turns up a little and a pinched crown
   const hatSlot = new Group()
   hatSlot.position.y = 0.44
@@ -262,6 +278,8 @@ export function makeHero(): Man {
   type Chop = 'slash' | 'overhead' | 'jab' | 'spin'
   const ORDER: Chop[] = ['slash', 'overhead', 'jab', 'slash', 'jab', 'overhead', 'spin']
   let chopN = 0, chop: Chop = 'slash'
+  let dieKind: 'fall' | 'squash' | 'bees' | 'stun' | 'trip' = 'trip'
+  let biteT = 0
   let dieT = 0, slideOn = false, slideK = 0, time = 0
   let bonkT = -1, bonkLast = false, helmetStep = 0
   const ease = (k: number) => k * k * (3 - 2 * k)
@@ -282,13 +300,53 @@ export function makeHero(): Man {
     if (mode === 'die') {
       dieT += dt
       const k = ease(Math.min(1, dieT / 0.55))
-      body.rotation.x = -1.45 * k
-      body.position.set(0, 0.22 * k, -0.5 * k)
-      armL.shoulder.rotation.z = 1.2 * k
-      armR.shoulder.rotation.z = -1.2 * k
-      legL.thigh.rotation.x = -0.4 * k
+      const w = Math.sin(dieT * 26)
+      stars.visible = false
+      if (dieKind === 'fall') {
+        // over the edge: a moment of windmilling arms and kicking legs, eyes wide
+        armL.shoulder.rotation.set(-2.6 + w * 0.7, 0, 0.5)
+        armR.shoulder.rotation.set(-2.6 - w * 0.7, 0, -0.5)
+        legL.thigh.rotation.x = -0.6 + w * 0.6
+        legR.thigh.rotation.x = -0.6 - w * 0.6
+        legL.knee.rotation.x = legR.knee.rotation.x = 0.9
+        body.rotation.x = -0.3 * k
+        head.rotation.x = -0.3
+      } else if (dieKind === 'squash') {
+        // flattened by the tree, then a wobble; stars go round
+        const sq = Math.min(1, dieT / 0.12)
+        body.scale.set(1 + 0.45 * sq, 1 - 0.72 * sq + Math.sin(dieT * 18) * 0.04 * sq, 1 + 0.45 * sq)
+        stars.visible = dieT > 0.3
+      } else if (dieKind === 'bees') {
+        // swatting at the swarm with both hands, hopping, then toppling over
+        armL.shoulder.rotation.set(-2.8 + w * 0.9, 0, 0.6)
+        armR.shoulder.rotation.set(-2.8 - w * 0.9, 0, -0.6)
+        armL.elbow.rotation.x = armR.elbow.rotation.x = -1.2
+        body.position.y = Math.abs(Math.sin(dieT * 14)) * 0.15 * (1 - k)
+        body.rotation.z = 1.3 * ease(Math.max(0, Math.min(1, (dieT - 0.5) / 0.4)))
+      } else if (dieKind === 'stun') {
+        // the axe bounced back: he shakes like a bell, then sits down with stars
+        body.rotation.z = Math.sin(dieT * 40) * 0.12 * Math.max(0, 1 - dieT * 1.5)
+        const sit = ease(Math.max(0, Math.min(1, (dieT - 0.45) / 0.3)))
+        body.position.y = -0.42 * sit
+        for (const l of [legL, legR]) { l.thigh.rotation.x = -1.4 * sit; l.knee.rotation.x = 0.3 * sit }
+        armL.shoulder.rotation.z = 0.5; armR.shoulder.rotation.z = -0.5
+        stars.visible = dieT > 0.5
+      } else {
+        // tripped: a flying faceplant, arms out, legs up, stars round his head
+        body.rotation.x = 1.5 * k
+        body.position.set(0, 0.25 * k, 0.6 * k)
+        armL.shoulder.rotation.set(-2.6 * k, 0, 0.5 * k)
+        armR.shoulder.rotation.set(-2.6 * k, 0, -0.5 * k)
+        legL.thigh.rotation.x = 0.7 * k
+        legR.thigh.rotation.x = 0.4 * k
+        legL.knee.rotation.x = legR.knee.rotation.x = 1.2 * k
+        stars.visible = dieT > 0.45
+      }
+      if (stars.visible) stars.rotation.y += dt * 5
       return
     }
+    body.scale.set(1, 1, 1)
+    stars.visible = false
     if (mode === 'idle') {
       // standing, the axe hanging from the right hand, breathing
       const b = Math.sin(time * 2.2)
@@ -375,6 +433,8 @@ export function makeHero(): Man {
     root,
     axe,
     update(dt) {
+      // the axe bites: hold the swing still for a moment, which makes the chop feel solid
+      if (biteT > 0) { biteT -= dt; dt = 0 }
       if (swingT >= 0) { swingT += dt; if (swingT > SWING) swingT = -1 }
       pose(dt)
       if (bonkT >= 0) {
@@ -395,7 +455,11 @@ export function makeHero(): Man {
     swing() { chop = ORDER[chopN++ % ORDER.length]!; swingT = 0 },
     jump() { if (mode !== 'die') mode = 'jump' },
     land() { mode = 'run'; dieT = 0 },
-    die() { mode = 'die'; dieT = 0; swingT = -1 },
+    die(why) {
+      mode = 'die'; dieT = 0; swingT = -1
+      dieKind = why === 'gap' || why === 'rot' ? 'fall' : why === 'tree' ? 'squash' : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' ? 'stun' : 'trip'
+    },
+    bite() { biteT = 0.07 },
     idle() { mode = 'idle'; swingT = -1 },
     dress(g) {
       bonkT = -1
