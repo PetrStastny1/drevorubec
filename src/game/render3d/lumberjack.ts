@@ -175,8 +175,12 @@ export async function loadLumberjack(): Promise<() => Man> {
     const idleA = act(clip('Idle'))
     const cheers = [act(clip('Victory_Cheer')), act(clip('happy_jump_m')), act(clip('victory'))]
     const deaths: Record<string, AnimationAction> = {
-      fall: act(clip('Fall1'), true), squash: act(clip('BeHit_FlyUp'), true), cover: act(clip('Victory_Cheer'), true), bees: act(clip('Wave_for_Help_1')),
-      stun: act(clip('Look_Around_Dumbfounded'), true), trip: act(clip('sliding_stumble'), true), zap: act(clip('Electrocuted_Fall'), true),
+      fall: act(clip('Fall1'), true), cover: act(clip('Victory_Cheer'), true),
+      // knocked off his feet onto his back (the clip's own return to standing cut off)
+      knock: act(cut(clip('BeHit_FlyUp'), 'knock', 0.12, 1.3), true), bees: act(clip('Wave_for_Help_1')),
+      stun: act(clip('Look_Around_Dumbfounded'), true),
+      // the stumble itself: the clip runs for three and a half seconds before he trips
+      trip: act(cut(clip('sliding_stumble'), 'trip', 3.7, 6.2), true), zap: act(clip('Electrocuted_Fall'), true),
     }
     const all = [runLower, runUpper, fastLower, fastUpper, chopUp, spinUp, jump, slide, idleA, ...cheers, ...Object.values(deaths)]
     const only = (keep: AnimationAction[], fade: number) => {
@@ -237,10 +241,10 @@ export async function loadLumberjack(): Promise<() => Man> {
       die(why) {
         swingLeft = 0
         // the tree: arms up over his head (the cheer's raised fists, held), then the renderer flattens him
-        const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' ? 'squash'
+        const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' || why === 'branch' || why === 'pile' ? 'knock'
           : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' || why === 'ironrun' ? 'stun' : 'trip'
         const a = deaths[k]!
-        a.reset(); a.timeScale = k === 'trip' ? 1.6 : k === 'stun' ? 1.3 : k === 'cover' ? 0.15 : 1.2
+        a.reset(); a.timeScale = k === 'trip' ? 2.3 : k === 'stun' ? 1.3 : k === 'cover' ? 0.15 : k === 'knock' ? 1.1 : 1.2
         if (k === 'cover') a.time = 1.25
         only([a], 0.1)
       },

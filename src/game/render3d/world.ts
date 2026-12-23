@@ -26,6 +26,34 @@ const spillLanes = (lanes: number) => {
   return { to, from }
 }
 
+const BEES = 28
+
+/** Cartoon bees for the close-up: a striped yellow-and-black body with a black head and sting, and a pair of see-through wings. */
+function beeSwarm(n: number): { body: InstancedMesh; wings: InstancedMesh } {
+  const body = new SphereGeometry(1, 12, 9).scale(0.042, 0.038, 0.06)
+  const pos = body.attributes.position!
+  const cols: number[] = []
+  const yellow = new Color('#ffb300'), black = new Color('#140f08')
+  for (let i = 0; i < pos.count; i++) {
+    // two black bands round a yellow body
+    const z = pos.getZ(i) / 0.06
+    const band = (z > -0.5 && z < -0.18) || (z > 0.12 && z < 0.42)
+    const c = band ? black : yellow
+    cols.push(c.r, c.g, c.b)
+  }
+  body.setAttribute('color', new Float32BufferAttribute(cols, 3))
+  const dark = (g: BufferGeometry) => { g.setAttribute('color', new Float32BufferAttribute(new Float32Array(g.attributes.position!.count * 3).fill(0.008), 3)); return g }
+  const head = dark(new SphereGeometry(0.028, 8, 6).translate(0, 0.004, 0.062))
+  const sting = dark(new ConeGeometry(0.008, 0.03, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.07))
+  const geo = mergeGeometries([body.toNonIndexed(), head.toNonIndexed(), sting.toNonIndexed()])!
+  const bodies = new InstancedMesh(geo, new MeshLambertMaterial({ vertexColors: true }), n)
+  const wing = new CircleGeometry(1, 10).scale(0.05, 0.028, 1).rotateX(-Math.PI / 2)
+  const pair = mergeGeometries([wing.clone().translate(0.045, 0, -0.005).rotateY(0.3), wing.clone().translate(-0.045, 0, -0.005).rotateY(-0.3)])!
+  const wings = new InstancedMesh(pair, new MeshBasicMaterial({ color: '#eaf6ff', transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false }), n)
+  bodies.frustumCulled = wings.frustumCulled = false
+  return { body: bodies, wings }
+}
+
 /** Mix of two colours, as a CSS hex string. */
 function mixColor(a: string, b: string, k: number): string { return '#' + new Color(a).lerp(new Color(b), k).getHexString() }
 
@@ -155,7 +183,7 @@ export class World {
   /** Slowed time since the run ended, and the bees that come for him. */
   private deathT = 0
   private rotMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
-  private deathSwarm: InstancedMesh | null = null
+  private deathSwarm: { body: InstancedMesh; wings: InstancedMesh } | null = null
   private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#c8231b', '#2f4a6b']
 
@@ -939,6 +967,9 @@ export class World {
     m.slide(bodyHeight(run) === LOW && !run.dead)
     m.update(dt)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
+    if (this.coins) this.coins.visible = !run.dead
+    // the little black dots of the traps' swarms would spoil the close-up
+    for (const v of this.views) if (v.swarm) v.swarm.visible = !run.dead
     if (run.dead) {
       this.deathT += dt
       const d = this.deathT
@@ -948,6 +979,8 @@ export class World {
         if (hole) m.root.position.z = Math.min(run.pz, hole.ob.z + hole.ob.len * 0.5)
         m.root.position.y = Math.max(-40, (run.dead === 'rot' ? -0.35 : Math.min(run.py, -0.2)) - (run.dead === 'rot' ? 1.6 : 3.2) * d * d)
       }
+      // knocked back off what he ran into, so he lands in front of it, not on it
+      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
       // the tree: a beat with his arms up, then flat as a pancake under the trunk
       if (run.dead === 'tree') {
         const k = Math.min(1, Math.max(0, (d - 0.12) / 0.08))
@@ -956,25 +989,34 @@ export class World {
       if (run.dead === 'bees' || run.dead === 'hive') {
         // he stays on the boards and swats; the bees buzz round his head and dart in to sting
         m.root.position.set(Math.max(-(HALF - 0.6), Math.min(HALF - 0.6, m.root.position.x)), 0, m.root.position.z)
-        if (!this.deathSwarm) {
-          const bee = new SphereGeometry(0.05, 6, 4).scale(1, 0.8, 1.5)
-          this.deathSwarm = new InstancedMesh(bee, new MeshLambertMaterial({ color: '#f2b627', emissive: '#3a2a00' }), 34)
-          this.level.add(this.deathSwarm)
+        if (!this.deathSwarm) { this.deathSwarm = beeSwarm(BEES); this.level.add(this.deathSwarm.body, this.deathSwarm.wings) }
+        const hp = m.root.position, bm = new Matrix4(), bq = new Quaternion(), wq = new Quaternion(), pos = new Vector3(), next = new Vector3()
+        const flight = (i: number, t: number, out: Vector3) => {
+          const a = t * (2.2 + (i % 5) * 0.5) + i * 1.9, rad = 0.38 + 0.32 * Math.abs(Math.sin(t * 1.7 + i))
+          // now and then one darts in at him to sting
+          const dart = Math.max(0, Math.sin(t * 3.1 + i * 2.3)) ** 6
+          return out.set(hp.x + Math.cos(a) * rad * (1 - 0.7 * dart), hp.y + 1.15 + 0.5 * Math.sin(t * 2.9 + i * 0.7) - 0.2 * dart, hp.z + Math.sin(a) * rad * (1 - 0.7 * dart))
         }
-        const hp = m.root.position, bm = new Matrix4(), bq = new Quaternion()
-        for (let i = 0; i < 34; i++) {
-          const a = this.time * (3 + (i % 5)) + i * 1.9, rad = 0.35 + 0.3 * Math.abs(Math.sin(this.time * 2.3 + i))
-          const y = 1.1 + 0.6 * Math.sin(this.time * 4.1 + i * 0.7)
-          bq.setFromAxisAngle(UP, -a)
-          bm.compose(new Vector3(hp.x + Math.cos(a) * rad, hp.y + y, hp.z + Math.sin(a) * rad), bq, new Vector3(1, 1, 1))
-          this.deathSwarm.setMatrixAt(i, bm)
+        for (let i = 0; i < BEES; i++) {
+          flight(i, this.time, pos)
+          flight(i, this.time + 0.03, next)
+          // nose along the flight path
+          bm.lookAt(next, pos, UP)
+          bq.setFromRotationMatrix(bm)
+          bm.compose(pos, bq, new Vector3(1, 1, 1))
+          this.deathSwarm.body.setMatrixAt(i, bm)
+          // wings a blur of flapping
+          wq.setFromAxisAngle(new Vector3(0, 0, 1), Math.sin(this.time * 90 + i) * 0.7)
+          bm.compose(pos.add(new Vector3(0, 0.035, 0).applyQuaternion(bq)), bq.multiply(wq), new Vector3(1, 1, 1))
+          this.deathSwarm.wings.setMatrixAt(i, bm)
         }
-        this.deathSwarm.instanceMatrix.needsUpdate = true
+        this.deathSwarm.body.instanceMatrix.needsUpdate = true
+        this.deathSwarm.wings.instanceMatrix.needsUpdate = true
       }
     } else if (this.deathT) {
       this.deathT = 0
       m.root.scale.set(1, 1, 1)
-      if (this.deathSwarm) { this.level.remove(this.deathSwarm); this.deathSwarm = null }
+      if (this.deathSwarm) { this.level.remove(this.deathSwarm.body, this.deathSwarm.wings); this.deathSwarm = null }
     }
 
     // obstacles
