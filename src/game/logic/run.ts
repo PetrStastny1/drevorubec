@@ -42,6 +42,9 @@ export interface ObState {
   landed: boolean
   /** When the falling tree landed. */
   landedAt: number
+  /** Swinging log: time shift that brings it across the path as he arrives, and where that shift is heading. */
+  warp?: number
+  warpTo?: number
   /** Falling tree: base and tip of the trunk on the path. */
   baseX: number
   baseZ: number
@@ -96,6 +99,8 @@ export interface Run {
   seenRotten: boolean
   /** A rotten plank broke under him: no ground until he has fallen (or is revived). */
   sinking: boolean
+  /** He ran off the edge of a gap: he goes down, however fast he runs. */
+  falling: boolean
   /** Events since the renderer last read them. */
   events: RunEvent[]
 }
@@ -112,6 +117,7 @@ export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR)
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
     sinking: false,
+    falling: false,
   }
 }
 
@@ -123,9 +129,16 @@ export const swarmHome = (run: Run) => hivePhase(run) < 0.5
 export const bodyHeight = (run: Run) => (run.t < run.slideUntil && run.py <= 0.001 ? LOW : TALL)
 
 /** Swinging log: where its middle is, sideways and up. */
-export function swingPos(o: Ob, t: number): { x: number; y: number } {
-  const a = SWING_AMP * Math.sin((t / SWING_PERIOD) * Math.PI * 2 + o.phase)
+export function swingPos(s: ObState, t: number): { x: number; y: number } {
+  const a = SWING_AMP * Math.sin(((t + (s.warp ?? 0)) / SWING_PERIOD) * Math.PI * 2 + s.ob.phase)
   return { x: SWING_ROPE * Math.sin(a), y: SWING_PIVOT - SWING_ROPE * Math.cos(a) }
+}
+
+/** Swinging log a little ahead in time, with its warp carried on towards where it is heading. */
+export function swingAhead(s: ObState, t: number, ahead: number): { x: number; y: number } {
+  const cur = s.warp ?? 0, to = s.warpTo ?? cur
+  const w = cur + Math.max(-0.6 * ahead, Math.min(0.6 * ahead, to - cur))
+  return swingPos({ ...s, warp: w }, t + ahead)
 }
 
 /** Dropping branch: its underside now. */
@@ -241,10 +254,13 @@ function move(run: Run, dt: number): void {
 function onGround(run: Run): boolean {
   if (run.veering && run.px < -2.8) return false
   // a rotten plank gave way under him: he goes down with it, however fast he runs
-  if (run.sinking) return false
+  if (run.sinking || run.falling) return false
   for (const s of run.obs) {
     const o = s.ob
-    if (o.kind === 'gap' && run.pz > o.z + 0.25 && run.pz < o.z + o.len - 0.25) return false
+    if (o.kind === 'gap' && run.pz > o.z + 0.25 && run.pz < o.z + o.len - 0.25) {
+      if (run.py <= 0.02) run.falling = true
+      return false
+    }
     if (o.kind === 'rot' && (o.lanes & laneBit(nearestLane(run))) && run.pz > o.z + 0.3 && run.pz < o.z + o.len - 0.3) {
       if (!s.broke && run.py <= 0.02) {
         s.broke = true
@@ -319,9 +335,9 @@ function swing(run: Run): void {
 function stung(run: Run, s: ObState): void {
   s.done = true
   s.t0 = run.t
-  run.blindUntil = run.t + 1.2
-  run.veering = true
   run.events.push('bees')
+  // the swarm stings him where he stands; he no longer stumbles off the walkway
+  die(run, 'bees')
 }
 
 export function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -376,8 +392,31 @@ function hazards(run: Run): void {
         break
       }
       case 'swing': {
-        if (Math.abs(run.pz - o.z) < 0.6) {
-          const p = swingPos(o, run.t)
+        // from a few seconds away the swing quietly speeds up or slows down so that the log sweeps across the path
+        // just as he gets there; in the last second it is left alone, so it can be read and jumped
+        const v = run.level.speed, dz = o.z - run.pz
+        if (run.pz < run.stopAtZ - 0.01 && dz < v * 3.5 && dz > v * 1.1) {
+          const arrive = run.t + dz / v - 0.02
+          // aimed at the lane he is running in now: the angle at which the log is over him
+          const want = Math.asin(Math.max(-1, Math.min(1, run.lane * LANE_W / SWING_ROPE))) / SWING_AMP
+          const w = (Math.PI * 2) / SWING_PERIOD, cur = s.warp ?? 0
+          const now = ((arrive + cur) * w + o.phase) % (Math.PI * 2)
+          // the log is over that lane twice a period (going each way); take the nearer one
+          let best = Infinity
+          for (const target of [Math.asin(want), Math.PI - Math.asin(want)]) {
+            let d = (target - now) % (Math.PI * 2)
+            if (d > Math.PI) d -= Math.PI * 2
+            if (d < -Math.PI) d += Math.PI * 2
+            if (Math.abs(d) < Math.abs(best)) best = d
+          }
+          s.warpTo = cur + best / w
+        }
+        if (s.warpTo !== undefined) {
+          const cur = s.warp ?? 0
+          s.warp = cur + Math.max(-0.6 * DT, Math.min(0.6 * DT, s.warpTo - cur))
+        }
+        if (Math.abs(run.pz - o.z) < 0.45) {
+          const p = swingPos(s, run.t)
           if (Math.abs(run.px - p.x) < 0.95 && run.py < p.y + 0.32 && run.py + bodyHeight(run) > p.y - 0.32) { hit(run, 'swing', s); if (run.dead) return }
         }
         break
@@ -463,7 +502,7 @@ export function revive(run: Run): boolean {
   for (const s of run.obs) {
     const o = s.ob
     if (o.z + o.len < run.pz - 2 || o.z > run.pz + 4) continue
-    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false; run.sinking = false }
+    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false; run.sinking = false; run.falling = false }
     if (!s.done) { s.done = true; s.t0 = run.t }
     s.triggered = true
   }

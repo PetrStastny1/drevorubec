@@ -153,8 +153,15 @@ test('the swinging log hits whoever is under it', () => {
   runUntil(mid, (r) => !!r.dead || r.won)
   assert.equal(mid.dead, 'swing')
   const side = startRun(one('swing', phase))
-  runUntil(side, (r) => !!r.dead || r.won, () => 'left')
+  // it is aimed at the lane you run in a few seconds out: jumping it as you reach it clears it
+  runUntil(side, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 3.2 && r.py <= 0 ? 'jump' : 'none'))
   assert.equal(side.won, true)
+  // and it no longer misses just because you run fast or slow: whatever its starting phase, it comes across as you arrive
+  for (const p of [0, 1, 2, 3, 4, 5, 6]) {
+    const r = startRun(one('swing', p))
+    runUntil(r, (x) => !!x.dead || x.won)
+    assert.equal(r.dead, 'swing', `phase ${p}`)
+  }
 })
 
 test('a second chance puts you back past what ended the run, once', () => {
@@ -234,4 +241,21 @@ test('a rotten plank drops you even at top speed', () => {
     runUntil(run, (r) => !!r.dead || r.won)
     assert.equal(run.dead, 'rot', `speed ${speed}`)
   }
+})
+
+test('running onto a gap drops you even at top speed; sliding does not carry you over', () => {
+  for (const speed of [6, 9, 11.2]) {
+    for (const act of ['none', 'slide'] as const) {
+      const run = startRun({ coins: [], place: 0, speed, finish: 60, obs: [{ kind: 'gap', z: 20, len: 2.6, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
+      runUntil(run, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 1.5 ? act : 'none'))
+      assert.equal(run.dead, 'gap', `speed ${speed}, ${act}`)
+    }
+  }
+})
+
+test('the bees sting you where you stand, on the walkway', () => {
+  const run = startRun({ coins: [], place: 0, speed: 8, finish: 60, obs: [{ kind: 'bait', z: 20, len: 1, lanes: 2, warn: false, tutorial: false, phase: 0 }] })
+  runUntil(run, (r) => !!r.dead || r.won)
+  assert.equal(run.dead, 'bees')
+  assert.ok(run.py >= 0 && Math.abs(run.px) < 2, 'still on the walkway')
 })

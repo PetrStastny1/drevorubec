@@ -1083,7 +1083,7 @@ export class World {
         this.burst(new Vector3(X(run.px), 1, run.pz + 0.8), 14, this.mats.chip, 1.2)
       }
       if (o.kind === 'swing') {
-        const p = swingPos(o, t)
+        const p = swingPos(s, t)
         // angle back from the position (x = rope·sin a); mirrored like every logic x
         v.parts[0]!.rotation.z = -Math.asin(Math.max(-1, Math.min(1, p.x / SWING_ROPE)))
       }
