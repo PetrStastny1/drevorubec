@@ -8,6 +8,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import type { Man } from './hero.ts'
+import { AXE_LENGTH, makeAxe } from './axes.ts'
 
 const HEIGHT = 1.85
 const UPPER = /Spine|Neck|Head|headfront|Shoulder|Arm|Hand/
@@ -21,6 +22,8 @@ const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ??
 const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
+// the shop axes' own turn in the fist, so the edge faces forward
+const AXESPIN = fit('axespin', [0])[0]!
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -70,7 +73,7 @@ function recolour(m: MeshStandardMaterial, shirt: { value: Color }, pants: { val
 
 export async function loadLumberjack(): Promise<() => Man> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const names = ['lumberjack', 'axe_pro', 'axe_master', 'helmet_pro', 'helmet_master'] as const
+  const names = ['lumberjack', 'helmet_pro', 'helmet_master'] as const
   const files = await Promise.all(names.map((n) => loader.loadAsync(url(n))))
   const [body, ...gear] = files
   const piece = Object.fromEntries(names.slice(1).map((n, i) => [n, gear[i]!.scene])) as Record<string, Group>
@@ -144,20 +147,11 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       g.userData.ws = bone.getWorldScale(new Vector3()).x
       return g
     }
-    const axes = [hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_master!, AXE)]
-    // the basic axe: plain wood and steel
-    axes[0]!.traverse((o) => {
-      const m = o as Mesh
-      if (!m.isMesh) return
-      const mat = (m.material as MeshStandardMaterial).clone()
-      mat.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-          { vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2)); float l = dot(c, vec3(0.33));
-            if (c.r > 1.5 * c.b + 0.05 && c.r > 1.2 * c.g) diffuseColor.rgb = vec3(0.65, 0.25, 0.05) * (l / 0.45);
-            else if (l < 0.18) diffuseColor.rgb = vec3(0.5, 0.2, 0.05) * (0.5 + l * 2.0); }`)
-      }
-      mat.customProgramCacheKey = () => 'axe-basic'
-      m.material = mat
+    // the shop's five axes, from Petr's reference sheet (axes.ts); longer ones are held longer
+    const axes = AXE_LENGTH.map((l, k) => {
+      const g = hang(bones.RightHand!, makeAxe(k), [AXE[0]!, AXE[1]!, AXE[2]!, AXE[3]!, AXE[4]!, AXE[5]!, l, AXE[7]! + AXESPIN])
+      g.userData.len = l
+      return g
     })
     // axes: the handle stays wood and only the head changes. Golden: a gold head on dark walnut; Legendary: a black
     // steel head whose edge glows blue, on a near-black handle
@@ -183,10 +177,6 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       })
       return g
     }
-    axes.push(
-      axeLook(hang(bones.RightHand!, piece.axe_master!, AXE), 'gold', 'vec3(0.28, 0.14, 0.06)', 'vec3(1.0, 0.74, 0.22)', 'vec3(0.25, 0.16, 0.0)'),
-      axeLook(hang(bones.RightHand!, piece.axe_master!, AXE), 'legend', 'vec3(0.09, 0.07, 0.07)', 'vec3(0.2, 0.22, 0.27)', 'vec3(0.1, 0.75, 1.3)'),
-    )
     const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
     // helmets from the Master one: Golden is a gold shell with a dark rim, Legendary a gunmetal shell with a rim that glows blue
     helmets.push(axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hgold', 'vec3(0.3, 0.16, 0.07)', 'vec3(1.5, 1.08, 0.28)', 'vec3(0.0)'), axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hlegend', 'vec3(0.1, 0.6, 1.0)', 'vec3(0.2, 0.22, 0.27)', 'vec3(0.05, 0.45, 0.9)', true))
@@ -313,7 +303,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       hM.makeBasis(hX, hY, hZ)
       hQ.setFromRotationMatrix(hM)
       if (CARRY[3]) hQ.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), CARRY[3]!))
-      const len = 0.85 * root.getWorldScale(tmp).x
+      const len = (g.userData.len as number) * root.getWorldScale(tmp).x
       fist.addScaledVector(hX, len * GRIPAT).addScaledVector(hY, PALM * len)
       hand.getWorldQuaternion(bQ)
       g.quaternion.copy(bQ.invert().multiply(hQ))
