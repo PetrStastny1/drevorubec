@@ -196,10 +196,21 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
     const startRun = (fade: number) => { fast = speedNow > 9.4; only(legs(), fade); for (const a of legs()) a.timeScale = speedNow / (fast ? 10 : 7) }
 
-    let swingLeft = 0, chopN = 0, biteT = 0, cheerN = 0
+    let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
     const SWING = fit('swing', [0.42])[0]!
+    const HEAVE = fit('heave', [-0.35, -1.0, 0.45, 0.7])
+    const lq = new Quaternion(), lp = new Quaternion(), lax = new Vector3()
+    /** Turns a bone about the man's own side-to-side axis (positive: forward and down). */
+    const lean = (b: Bone, a: number) => {
+      if (!a) return
+      b.parent!.updateWorldMatrix(true, false)
+      b.parent!.getWorldQuaternion(lp)
+      root.getWorldQuaternion(lq)
+      lax.set(1, 0, 0).applyQuaternion(lq).applyQuaternion(lp.invert())
+      b.quaternion.premultiply(lq.setFromAxisAngle(lax, a))
+    }
     // between chops he carries the axe upright in his fist, head up beside his shoulder, whatever his arm does;
     // in a chop it rides the hand as the clip swings it (?carry=out,up,forward,edgeTurn)
     const CARRY = fit('carry', [0.45, 1, 0.35, 0])
@@ -290,6 +301,15 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         mixer.update(dt)
         // the clips leave the hand open; close the right fist round the axe handle
         for (const b of fingers) b.quaternion.multiply(curl)
+        // a real wood-splitter's blow on top of the clip: he leans back and heaves the axe high over his head,
+        // then throws his whole back into it and brings it down hard (?heave=back,raise,forward,strike)
+        if (swingLeft > 0 && chopUp.getEffectiveWeight() > 0.3) {
+          const p = 1 - swingLeft / swingDur
+          const up = Math.exp(-(((p - 0.42) / 0.2) ** 2)), down = Math.exp(-(((p - 0.76) / 0.14) ** 2))
+          lean(bones.Spine1 ?? bones.Spine!, HEAVE[0]! * up + HEAVE[2]! * down)
+          lean(bones.RightArm!, HEAVE[1]! * up + HEAVE[3]! * down)
+          if (bones.LeftArm) lean(bones.LeftArm, 0.6 * HEAVE[1]! * up + 0.6 * HEAVE[3]! * down)
+        }
         const chopping = chopUp.getEffectiveWeight() + spinUp.getEffectiveWeight() > 0.3 && swingLeft > 0
         chopK += ((held || chopping ? 1 : 0) - chopK) * Math.min(1, dt * 28)
         carry(axes[gearNow.axe]!, chopK)
@@ -301,6 +321,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       swing(dur) {
         const spinNow = chopN++ % 5 === 4
         swingLeft = (dur ?? SWING) * (spinNow ? 1.6 : 1)
+        swingDur = swingLeft
         legs()[1]!.fadeOut(0.04)
         const a = spinNow ? spinUp : chopUp, other = spinNow ? chopUp : spinUp
         if (other.isRunning()) other.fadeOut(0.04)
