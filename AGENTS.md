@@ -5,7 +5,7 @@ Use the user's development rules. Standalone TypeScript + Vite + three.js HTML5 
 ## Structure
 
 - `src/game/logic/`: pure deterministic rules at 60 Hz: levels, coins and generator (`levels.ts`), the run with gear (`run.ts`), the bot (`bot.ts`), the shop (`shop.ts`: axe, helmet, boots). No DOM, no `Date.now()`, no `Math.random()`, no storage.
-- `src/game/render3d/`: three.js walkway, forest, obstacles (`world.ts`), the hero (`hero.ts`: a low-poly lumberjack built from flat-shaded blocks, limbs as groups, all moves animated in code; design by the owner, 23 Dec 2026), painted canvas textures (`textures.ts`). Reads the run, never changes it.
+- `src/game/render3d/`: three.js walkway, forest, obstacles (`world.ts`), the hero (`hero.ts`: a faceted low-poly lumberjack, each piece a convex hull around rings of points in the rest pose, hung on its joint; all moves animated in code; design by the owner, 23 Dec 2026; `tools/sheet/hero.html` draws the design sheet and exports `docs/art/timber-trap-hero.glb`), painted canvas textures (`textures.ts`). Reads the run, never changes it.
 - `src/game/feedback/sound.ts`: synthesised Web Audio. `src/game/storage/save.ts`: versioned save.
 - `src/app/main.ts`: loop, input, DOM screens and HUD. `src/ui/icons.ts`: Lucide icons. `src/styles/tokens.css`: the only source of colours, type, spacing and motion.
 - `src/platform/`: local, Poki and CrazyGames adapters. SDK calls stay here. `src/platform/types.ts` is a contract.

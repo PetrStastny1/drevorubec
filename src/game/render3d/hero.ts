@@ -1,8 +1,8 @@
 // The hero of Timber Trap after the owner's design: a stocky low-poly lumberjack of soft rounded shapes with short legs,
 // a big red beard and a smile, heavy boots, a red-and-black check shirt, a yellow hat and a broad axe. Every limb is its own group, animated in code
 // (run, four chops, jump, slide, a fall, standing on the menus). Faces +z, feet at y = 0, about 1.9 m to the hat.
-import { Color, CylinderGeometry, OctahedronGeometry, ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material } from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { Color, OctahedronGeometry, Vector3 as V3, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from 'three'
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 
 export interface Man {
   root: Group
@@ -28,21 +28,6 @@ export interface Man {
   bonk(last: boolean): void
 }
 
-/** Soft rounded block, optionally narrower at the top or bottom (top/bottom scale x and z), centred on its middle. */
-function soft(w: number, h: number, d: number, r: number, top = 1, bottom = 1, topD = top, bottomD = bottom): BufferGeometry {
-  const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) - 0.001)
-  if (top !== 1 || bottom !== 1 || topD !== 1 || bottomD !== 1) {
-    const p = g.attributes.position!
-    for (let i = 0; i < p.count; i++) {
-      const k = (p.getY(i) + h / 2) / h
-      p.setX(i, p.getX(i) * (bottom + (top - bottom) * k))
-      p.setZ(i, p.getZ(i) * (bottomD + (topD - bottomD) * k))
-    }
-    g.computeVertexNormals()
-  }
-  return g
-}
-
 /** The shirt: big red-and-black buffalo checks painted in the shader from each part's own coordinates. */
 function checkMaterial(color: Color): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 })
@@ -56,9 +41,9 @@ function checkMaterial(color: Color): MeshStandardMaterial {
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 an = abs(vChkN);
         float u = an.x > an.z ? vChk.z : vChk.x;
-        float bx = step(0.5, fract(u / 0.36 + 0.25));
-        float by = step(0.5, fract(vChk.y / 0.36 + 0.1));
-        vec3 dark = uShirt * 0.38;
+        float bx = step(0.62, fract(u / 0.44 + 0.25));
+        float by = step(0.62, fract(vChk.y / 0.44 + 0.1));
+        vec3 dark = uShirt * 0.45;
         vec3 black = uShirt * 0.1;
         diffuseColor.rgb = bx * by > 0.5 ? black : (bx + by > 0.5 ? dark : uShirt);`)
   }
@@ -72,7 +57,7 @@ const CARRY = tuneQ ? tuneQ.split(',').map(Number) : [-0.2, -0.2, -2.3, 2.2, 0, 
 const mat = (color: string, rough = 0.8, metal = 0) => new MeshStandardMaterial({ color, roughness: rough, metalness: metal })
 
 export function makeHero(): Man {
-  const skin = mat('#f2a679')
+  const skin = mat('#f0a070')
   const skinDark = mat('#e48a5c')
   const beardM = mat('#a24a1c', 0.95)
   const browM = mat('#6a2f12')
@@ -85,7 +70,7 @@ export function makeHero(): Man {
   const buckle = mat('#9a948a', 0.4, 0.5)
   const bootM = mat('#7a4a26', 0.85)
   const soleM = mat('#3a2416', 0.9)
-  const hatM = mat('#f0bd3c', 0.7)
+  const hatM = mat('#d6a136', 0.75)
   const handleM = mat('#d08a32', 0.7)
   const steel = mat('#6f757c', 0.35, 0.6)
   const edgeM = mat('#e9edf0', 0.25, 0.6)
@@ -104,84 +89,97 @@ export function makeHero(): Man {
     parent.add(mesh)
     return mesh
   }
+  // Every piece is a faceted hull around a few rings of points, drawn in the hero's rest pose in metres (feet at 0, facing +z)
+  // and then hung on the joint it moves with: that gives the cut low-poly look of the design, not boxes.
+  const ring = (cx: number, cy: number, cz: number, rx: number, rz: number, n = 8, turn = Math.PI / 8): V3[] =>
+    Array.from({ length: n }, (_, i) => { const a = turn + (i / n) * Math.PI * 2; return new V3(cx + Math.cos(a) * rx, cy, cz + Math.sin(a) * rz) })
+  const hull = (...pts: (V3 | V3[])[]): BufferGeometry => new ConvexGeometry(pts.flat())
+  /** A hull drawn in rest-pose coordinates, hung on a joint whose rest position is `at`. */
+  const on = (joint: Object3D, at: V3, geo: BufferGeometry, m: Material): Mesh => part(joint, geo.translate(-at.x, -at.y, -at.z), m)
+  const flat = (m: MeshStandardMaterial) => { m.flatShading = true; return m }
+  for (const m of [skin, skinDark, beardM, browM, pants, belt, bootM, soleM, hatM, handleM, steel, accentM, shellM, trimM, cupM, toeM, cuffM, shirt]) flat(m)
 
   const root = new Group()
   const body = new Group()
   root.add(body)
+  const HIP = new V3(0, 0.82, 0)
   const hips = new Group()
-  hips.position.y = 0.8
+  hips.position.copy(HIP)
   body.add(hips)
 
   // legs: short and sturdy, the trousers tucked into massive boots
-  const leg = (side: number) => {
+  const leg = (sd: number) => {
+    const hipAt = new V3(sd * 0.13, 0.82, 0), kneeAt = new V3(sd * 0.135, 0.52, 0), ankleAt = new V3(sd * 0.14, 0.21, 0)
     const thigh = new Group()
-    thigh.position.set(side * 0.15, 0, 0)
+    thigh.position.copy(hipAt).sub(HIP)
     hips.add(thigh)
-    part(thigh, soft(0.25, 0.34, 0.27, 0.08, 0.95, 0.88), pants, 0, -0.15, 0)
+    on(thigh, hipAt, hull(ring(sd * 0.13, 0.86, 0, 0.15, 0.17), ring(sd * 0.135, 0.52, 0.005, 0.125, 0.135)), pants)
     const knee = new Group()
-    knee.position.y = -0.3
+    knee.position.copy(kneeAt).sub(hipAt)
     thigh.add(knee)
-    part(knee, soft(0.22, 0.26, 0.24, 0.07, 1, 0.92), pants, 0, -0.11, 0)
+    on(knee, kneeAt, hull(ring(sd * 0.135, 0.55, 0.005, 0.125, 0.135), ring(sd * 0.14, 0.3, 0, 0.12, 0.13)), pants)
     const boot = new Group()
-    boot.position.y = -0.24
+    boot.position.copy(ankleAt).sub(kneeAt)
     knee.add(boot)
-    part(boot, soft(0.27, 0.24, 0.28, 0.06, 1.0, 1.05), bootM, 0, -0.06, -0.01)
-    part(boot, soft(0.29, 0.07, 0.3, 0.03), bootM, 0, 0.07, -0.01)
-    part(boot, soft(0.28, 0.15, 0.24, 0.07, 0.85, 1), bootM, 0, -0.15, 0.15)
-    part(boot, soft(0.31, 0.06, 0.5, 0.025), soleM, 0, -0.245, 0.06)
+    const bx = sd * 0.15
+    // shaft, the foot with a rounded toe, a dark sole, and the folded top
+    on(boot, ankleAt, hull(ring(bx, 0.33, -0.01, 0.15, 0.155), ring(bx, 0.11, -0.01, 0.16, 0.17), ring(bx, 0.15, 0.17, 0.13, 0.08, 6), ring(bx, 0.05, 0.08, 0.165, 0.26)), bootM)
+    on(boot, ankleAt, hull(ring(bx, 0.055, 0.08, 0.172, 0.27), ring(bx, 0.0, 0.08, 0.17, 0.265)), soleM)
+    on(boot, ankleAt, hull(ring(bx, 0.36, -0.01, 0.168, 0.172), ring(bx, 0.29, -0.01, 0.168, 0.172)), bootM)
     // work-boot details for the bought sets: toe cap, chunky tread, laces, a cuff and a pull tab
     const extra = new Group()
     boot.add(extra)
-    part(extra, soft(0.29, 0.12, 0.15, 0.06, 0.85, 1), toeM, 0, -0.17, 0.22)
-    for (let i = 0; i < 4; i++) part(extra, soft(0.32, 0.045, 0.06, 0.015), soleM, 0, -0.285, -0.14 + i * 0.13)
-    for (let i = 0; i < 3; i++) part(extra, soft(0.15, 0.025, 0.03, 0.01), trimM, 0, -0.12 + i * 0.05, 0.145)
-    part(extra, soft(0.31, 0.08, 0.31, 0.03), cuffM, 0, 0.08, -0.01)
-    part(extra, soft(0.06, 0.09, 0.03, 0.012), trimM, 0, 0.15, -0.15)
+    on(extra, ankleAt, hull(ring(bx, 0.16, 0.2, 0.135, 0.085, 6), ring(bx, 0.055, 0.2, 0.17, 0.14)), toeM)
+    for (let i = 0; i < 4; i++) on(extra, ankleAt, hull(ring(bx, -0.005, -0.12 + i * 0.13, 0.17, 0.03, 4, Math.PI / 4), ring(bx, -0.04, -0.12 + i * 0.13, 0.16, 0.025, 4, Math.PI / 4)), soleM)
+    for (let i = 0; i < 3; i++) on(extra, ankleAt, hull(ring(bx, 0.2 + i * 0.05, 0.16, 0.07, 0.012, 4, Math.PI / 4), ring(bx, 0.215 + i * 0.05, 0.16, 0.07, 0.012, 4, Math.PI / 4)), trimM)
+    on(extra, ankleAt, hull(ring(bx, 0.38, -0.01, 0.172, 0.176), ring(bx, 0.3, -0.01, 0.172, 0.176)), cuffM)
+    on(extra, ankleAt, hull(ring(bx, 0.46, -0.17, 0.035, 0.012, 4), ring(bx, 0.36, -0.17, 0.035, 0.012, 4)), trimM)
     extra.visible = false
     return { thigh, knee, boot, extra }
   }
   const legL = leg(1), legR = leg(-1)
 
-  // torso: a belly that tapers in to the belt, a broad chest, the belt and its buckle
+  // torso: seat and belt, then the shirt widening from the waist to a big barrel chest and broad shoulders
   const torso = new Group()
   hips.add(torso)
-  part(torso, soft(0.6, 0.14, 0.4, 0.06), pants, 0, -0.01, 0)
-  part(torso, soft(0.63, 0.09, 0.43, 0.035), belt, 0, 0.08, 0)
-  part(torso, soft(0.13, 0.09, 0.04, 0.015), buckle, 0, 0.08, 0.215)
-  part(torso, soft(0.78, 0.56, 0.46, 0.13, 1.08, 0.8, 1.0, 0.86), shirt, 0, 0.38, 0)
-  // the open collar: a V of skin with the collar flaps either side
-  part(torso, soft(0.16, 0.14, 0.04, 0.03, 1.4, 0.3), skin, 0, 0.6, 0.222)
-  for (const sd of [-1, 1]) {
-    const flap = part(torso, soft(0.15, 0.06, 0.12, 0.02, 0.7, 1), shirt, sd * 0.1, 0.68, 0.17)
-    flap.rotation.set(0.5, 0, sd * 0.5)
-  }
+  on(torso, HIP, hull(ring(0, 0.9, 0, 0.27, 0.19), ring(0, 0.72, -0.01, 0.255, 0.18)), pants)
+  on(torso, HIP, hull(ring(0, 0.895, 0, 0.278, 0.198, 10), ring(0, 0.825, 0, 0.278, 0.198, 10)), belt)
+  on(torso, HIP, hull(ring(0, 0.88, 0.2, 0.065, 0.012, 4, Math.PI / 4), ring(0, 0.84, 0.2, 0.065, 0.012, 4, Math.PI / 4)), buckle)
+  on(torso, HIP, hull(ring(0, 0.89, 0, 0.262, 0.186), ring(0, 1.08, 0.005, 0.32, 0.21), ring(0, 1.27, 0.01, 0.38, 0.235), ring(0, 1.38, 0, 0.33, 0.21), ring(0, 1.44, 0, 0.2, 0.15)), shirt)
+  // open collar: a V of skin, two collar flaps
+  on(torso, HIP, hull(new V3(-0.075, 1.4, 0.17), new V3(0.075, 1.4, 0.17), new V3(0, 1.27, 0.215), new V3(-0.06, 1.38, 0.2), new V3(0.06, 1.38, 0.2)), skin)
+  for (const sd of [-1, 1]) on(torso, HIP, hull(new V3(sd * 0.02, 1.27, 0.225), new V3(sd * 0.09, 1.41, 0.185), new V3(sd * 0.17, 1.4, 0.12), new V3(sd * 0.15, 1.33, 0.2), new V3(sd * 0.09, 1.36, 0.215)), shirt)
 
-  // head: round-cornered, a full beard from ear to ear, brows, a big nose and a smile
+  // head: a broad block with a big beard from ear to ear, brows, a triangle nose and a smile
+  const NECK = new V3(0, 1.38, 0)
   const head = new Group()
-  head.position.y = 0.68
+  head.position.copy(NECK).sub(HIP)
+  head.scale.setScalar(1.1)
   torso.add(head)
-  part(head, soft(0.18, 0.1, 0.18, 0.05), skin, 0, 0.03, 0)
-  part(head, soft(0.44, 0.44, 0.42, 0.14), skin, 0, 0.27, 0)
-  for (const sd of [-1, 1]) part(head, soft(0.06, 0.11, 0.08, 0.03), skinDark, sd * 0.225, 0.27, -0.01)
-  // beard: jaw, chin and the sides up to the ears
-  part(head, soft(0.48, 0.24, 0.24, 0.1, 1, 0.75), beardM, 0, 0.09, 0.12)
-  part(head, soft(0.34, 0.14, 0.18, 0.07, 1, 0.6), beardM, 0, -0.05, 0.17)
-  for (const sd of [-1, 1]) part(head, soft(0.09, 0.2, 0.3, 0.04), beardM, sd * 0.205, 0.2, 0.04)
-  // moustache over a smile
-  for (const sd of [-1, 1]) part(head, soft(0.14, 0.06, 0.07, 0.03), beardM, sd * 0.06, 0.19, 0.235).rotation.z = sd * -0.25
-  const smile = part(head, new TorusGeometry(0.06, 0.014, 5, 10, Math.PI), mouthM, 0, 0.15, 0.245)
+  on(head, NECK, hull(ring(0, 1.36, 0, 0.1, 0.1, 6)), skin)
+  on(head, NECK, hull(ring(0, 1.44, 0, 0.165, 0.165), ring(0, 1.62, 0, 0.205, 0.2), ring(0, 1.79, -0.005, 0.18, 0.18)), skin)
+  for (const sd of [-1, 1]) on(head, NECK, hull(ring(sd * 0.205, 1.62, -0.01, 0.03, 0.05, 6), ring(sd * 0.215, 1.56, -0.01, 0.025, 0.04, 6)), skinDark)
+  on(head, NECK, hull(
+    new V3(-0.215, 1.62, -0.03), new V3(0.215, 1.62, -0.03), new V3(-0.218, 1.6, 0.11), new V3(0.218, 1.6, 0.11),
+    new V3(-0.21, 1.47, 0.19), new V3(0.21, 1.47, 0.19), new V3(-0.17, 1.36, 0.2), new V3(0.17, 1.36, 0.2), new V3(-0.09, 1.29, 0.19), new V3(0.09, 1.29, 0.19),
+    new V3(0, 1.26, 0.17), new V3(-0.18, 1.33, 0.04), new V3(0.18, 1.33, 0.04), new V3(-0.21, 1.45, -0.06), new V3(0.21, 1.45, -0.06), new V3(0, 1.45, 0.26), new V3(0, 1.34, 0.24),
+  ), beardM)
+  // the face above the beard: a lighter cheek band so the eyes and smile sit in skin
+  on(head, NECK, hull(new V3(-0.16, 1.66, 0.19), new V3(0.16, 1.66, 0.19), new V3(-0.15, 1.57, 0.205), new V3(0.15, 1.57, 0.205), new V3(-0.12, 1.66, 0.17), new V3(0.12, 1.57, 0.18)), skin)
+  for (const sd of [-1, 1]) on(head, NECK, hull(new V3(0, 1.555, 0.252), new V3(sd * 0.13, 1.545, 0.215), new V3(sd * 0.12, 1.515, 0.225), new V3(0, 1.525, 0.258), new V3(sd * 0.05, 1.56, 0.24)), beardM)
+  const smile = part(head, new TorusGeometry(0.065, 0.016, 5, 10, Math.PI), mouthM, 0, 1.49 - NECK.y, 0.245)
   smile.rotation.z = Math.PI
-  part(head, soft(0.1, 0.11, 0.1, 0.04, 0.7, 1), skinDark, 0, 0.265, 0.235)
+  on(head, NECK, hull(new V3(0, 1.67, 0.205), new V3(-0.045, 1.565, 0.22), new V3(0.045, 1.565, 0.22), new V3(0, 1.555, 0.285)), skinDark)
   for (const sd of [-1, 1]) {
-    part(head, new SphereGeometry(0.031, 8, 6), eyeM, sd * 0.095, 0.335, 0.205)
-    part(head, soft(0.12, 0.045, 0.05, 0.02), browM, sd * 0.1, 0.405, 0.205).rotation.z = -sd * 0.14
+    part(head, new SphereGeometry(0.027, 8, 6), eyeM, sd * 0.078, 1.645 - NECK.y, 0.198)
+    on(head, NECK, hull(new V3(sd * 0.03, 1.69, 0.205), new V3(sd * 0.14, 1.705, 0.19), new V3(sd * 0.14, 1.735, 0.185), new V3(sd * 0.04, 1.72, 0.205), new V3(sd * 0.09, 1.71, 0.22)), browM)
   }
   // hair at the back under the hat
-  part(head, soft(0.45, 0.2, 0.14, 0.06), beardM, 0, 0.3, -0.16)
+  on(head, NECK, hull(ring(0, 1.72, -0.06, 0.2, 0.15), ring(0, 1.55, -0.1, 0.16, 0.1)), beardM)
 
   // cartoon stars that circle his head after a knock
   const stars = new Group()
-  stars.position.y = 0.72
+  stars.position.y = 1.98 - NECK.y
   head.add(stars)
   const starM = new MeshStandardMaterial({ color: '#ffd84a', emissive: '#7a5a00', roughness: 0.5 })
   for (let i = 0; i < 3; i++) {
@@ -192,65 +190,66 @@ export function makeHero(): Man {
   }
   stars.visible = false
 
-  // the yellow hat: a brim that turns up a little and a pinched crown
+  // the mustard hat: a wide eight-sided brim, a tapered crown with a ridge on top
+  const HAT = new V3(0, 1.72, 0)
   const hatSlot = new Group()
-  hatSlot.position.y = 0.44
+  hatSlot.position.copy(HAT).sub(NECK)
   head.add(hatSlot)
   const hat = new Group()
   hatSlot.add(hat)
-  const brim = part(hat, new LatheGeometry([new Vector2(0, 0.005), new Vector2(0.2, 0.0), new Vector2(0.31, 0.015), new Vector2(0.36, 0.05), new Vector2(0.355, 0.07), new Vector2(0.3, 0.04), new Vector2(0.2, 0.03), new Vector2(0, 0.03)], 9), hatM)
-  brim.scale.set(1, 1, 1.08)
-  const crown = part(hat, new LatheGeometry([new Vector2(0, 0.23), new Vector2(0.08, 0.235), new Vector2(0.17, 0.2), new Vector2(0.21, 0.1), new Vector2(0.22, 0.02)], 8), hatM)
-  crown.scale.set(1, 1, 1.1)
-  part(hat, soft(0.07, 0.05, 0.3, 0.025), hatM, 0, 0.235, 0)
+  on(hat, HAT, hull(ring(0, 1.735, 0.01, 0.36, 0.39, 8, Math.PI / 8), ring(0, 1.7, 0.01, 0.35, 0.38, 8, Math.PI / 8), ring(0, 1.76, 0.01, 0.2, 0.22)), hatM)
+  on(hat, HAT, hull(ring(0, 1.74, 0, 0.22, 0.24), ring(0, 1.9, 0, 0.175, 0.195), new V3(0, 1.99, 0.13), new V3(0, 1.99, -0.14), new V3(-0.06, 1.97, 0), new V3(0.06, 1.97, 0)), hatM)
+  on(hat, HAT, hull(new V3(-0.04, 2.0, 0.12), new V3(0.04, 2.0, 0.12), new V3(-0.04, 2.0, -0.13), new V3(0.04, 2.0, -0.13), new V3(0, 1.93, 0.2), new V3(0, 1.93, -0.21)), hatM)
 
   // the forestry helmet of the bought sets: a rounded shell, a short brim, a ridge, ear defenders on arms
   const helmet = new Group()
   hatSlot.add(helmet)
-  const shell = part(helmet, new SphereGeometry(0.255, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2), shellM, 0, -0.02, 0)
-  shell.scale.set(1, 0.95, 1.08)
-  part(helmet, new CylinderGeometry(0.28, 0.29, 0.035, 14), trimM, 0, -0.03, 0.02)
-  part(helmet, soft(0.08, 0.07, 0.44, 0.03), trimM, 0, 0.21, 0)
+  on(helmet, HAT, hull(ring(0, 1.69, 0.01, 0.255, 0.28, 10), ring(0, 1.84, 0, 0.22, 0.24, 10), ring(0, 1.93, 0, 0.12, 0.14, 8)), shellM)
+  on(helmet, HAT, hull(ring(0, 1.695, 0.03, 0.285, 0.31, 10), ring(0, 1.67, 0.03, 0.285, 0.31, 10)), trimM)
+  on(helmet, HAT, hull(new V3(-0.035, 1.955, 0.16), new V3(0.035, 1.955, 0.16), new V3(-0.035, 1.955, -0.18), new V3(0.035, 1.955, -0.18), new V3(0, 1.87, 0.25), new V3(0, 1.87, -0.27)), trimM)
   for (const sd of [-1, 1]) {
-    part(helmet, soft(0.035, 0.2, 0.05, 0.015), cupM, sd * 0.255, -0.13, 0)
-    part(helmet, soft(0.08, 0.17, 0.15, 0.06), shellM, sd * 0.27, -0.24, 0)
-    part(helmet, soft(0.04, 0.15, 0.13, 0.05), cupM, sd * 0.235, -0.24, 0)
+    on(helmet, HAT, hull(ring(sd * 0.245, 1.7, 0, 0.018, 0.03, 4), ring(sd * 0.245, 1.55, 0, 0.018, 0.03, 4)), cupM)
+    on(helmet, HAT, hull(ring(sd * 0.255, 1.53, 0, 0.04, 0.085, 8), ring(sd * 0.3, 1.53, 0, 0.04, 0.085, 8)), shellM)
   }
   helmet.visible = false
 
-  // arms: big shoulders in rolled sleeves, thick forearms, fists; the right hand holds the axe
-  const arm = (side: number) => {
+  // arms: big shoulders in rolled sleeves, thick forearms, square fists; the right hand holds the axe
+  const arm = (sd: number) => {
+    const shAt = new V3(sd * 0.42, 1.32, 0), elAt = new V3(sd * 0.46, 1.04, 0), wrAt = new V3(sd * 0.48, 0.74, 0.01)
     const shoulder = new Group()
-    shoulder.position.set(side * 0.49, 0.58, 0)
+    shoulder.position.copy(shAt).sub(HIP)
     torso.add(shoulder)
-    part(shoulder, soft(0.3, 0.3, 0.29, 0.11, 1, 0.92), shirt, 0, -0.08, 0)
-    part(shoulder, soft(0.31, 0.08, 0.3, 0.035), shirt, 0, -0.24, 0)
+    on(shoulder, shAt, hull(ring(sd * 0.37, 1.43, 0, 0.09, 0.12), ring(sd * 0.43, 1.37, 0, 0.14, 0.155), ring(sd * 0.452, 1.29, 0, 0.165, 0.168), ring(sd * 0.456, 1.21, 0, 0.158, 0.158)), shirt)
+    on(shoulder, shAt, hull(ring(sd * 0.457, 1.24, 0, 0.17, 0.17), ring(sd * 0.458, 1.18, 0, 0.17, 0.17)), shirt)
+    // big bare upper arm under the rolled sleeve
+    on(shoulder, shAt, hull(ring(sd * 0.458, 1.2, 0, 0.14, 0.14, 7), ring(sd * 0.462, 1.05, 0, 0.125, 0.125, 7)), skin)
     const elbow = new Group()
-    elbow.position.y = -0.26
+    elbow.position.copy(elAt).sub(shAt)
     shoulder.add(elbow)
-    part(elbow, soft(0.23, 0.28, 0.23, 0.09, 1.0, 0.82), skin, 0, -0.11, 0)
+    on(elbow, elAt, hull(ring(sd * 0.462, 1.06, 0, 0.12, 0.12, 7), ring(sd * 0.47, 0.92, 0.005, 0.145, 0.14, 7), ring(sd * 0.48, 0.76, 0.01, 0.105, 0.1, 7)), skin)
     const hand = new Group()
-    hand.position.y = -0.27
+    hand.position.copy(wrAt).sub(elAt)
     elbow.add(hand)
-    part(hand, soft(0.22, 0.19, 0.22, 0.08), skin, 0, -0.04, 0)
-    part(hand, soft(0.06, 0.09, 0.07, 0.03), skin, -side * 0.09, -0.0, 0.06)
+    on(hand, wrAt, hull(ring(sd * 0.48, 0.76, 0.01, 0.11, 0.11, 6), ring(sd * 0.485, 0.62, 0.015, 0.125, 0.125, 6), ring(sd * 0.48, 0.56, 0.02, 0.095, 0.1, 6)), skin)
+    on(hand, wrAt, hull(ring(sd * 0.425, 0.7, 0.09, 0.04, 0.04, 5), ring(sd * 0.435, 0.62, 0.11, 0.035, 0.035, 5)), skin)
     return { shoulder, elbow, hand }
   }
   const armL = arm(1), armR = arm(-1)
 
   // the axe: a long light handle and a wide, flared blade with a curved bright edge; its group sits in the right fist
   const axe = new Group()
+  axe.position.set(0, -0.09, 0.01)
   armR.hand.add(axe)
-  const handle = part(axe, soft(0.07, 0.92, 0.07, 0.03), handleM, 0, 0.33, 0)
-  part(axe, soft(0.085, 0.07, 0.085, 0.03), handleM, 0, -0.11, 0)
+  const handle = part(axe, hull(ring(0, -0.12, 0, 0.038, 0.038, 6), ring(0, 0.8, 0, 0.033, 0.033, 6)), handleM)
+  part(axe, hull(ring(0, -0.15, 0, 0.046, 0.046, 6), ring(0, -0.09, 0, 0.046, 0.046, 6)), handleM)
   const axeExtra = new Group()
   axe.add(axeExtra)
-  for (let i = 0; i < 3; i++) part(axeExtra, soft(0.09, 0.07, 0.09, 0.03), accentM, 0, -0.06 + i * 0.09, 0)
-  part(axeExtra, soft(0.095, 0.08, 0.095, 0.03), accentM, 0, 0.6, 0)
+  for (let i = 0; i < 3; i++) part(axeExtra, hull(ring(0, -0.085 + i * 0.09, 0, 0.047, 0.047, 6), ring(0, -0.035 + i * 0.09, 0, 0.047, 0.047, 6)), accentM)
+  part(axeExtra, hull(ring(0, 0.57, 0, 0.05, 0.05, 6), ring(0, 0.63, 0, 0.05, 0.05, 6)), accentM)
   const axeHead = new Group()
   axeHead.position.y = 0.7
   axe.add(axeHead)
-  part(axeHead, soft(0.11, 0.17, 0.11, 0.03), steel, 0, 0, -0.01)
+  part(axeHead, hull(ring(0, -0.09, -0.01, 0.055, 0.06, 4, Math.PI / 4), ring(0, 0.09, -0.01, 0.055, 0.06, 4, Math.PI / 4)), steel)
   const blade = new Shape()
   blade.moveTo(0.04, 0.07)
   blade.lineTo(0.16, 0.06)
@@ -259,7 +258,7 @@ export function makeHero(): Man {
   blade.lineTo(0.16, -0.22)
   blade.lineTo(0.04, -0.07)
   blade.closePath()
-  const bevel = { bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 8 }
+  const bevel = { bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1, curveSegments: 6 }
   part(axeHead, new ExtrudeGeometry(blade, { depth: 0.04, ...bevel }).translate(0, 0, -0.02).rotateY(-Math.PI / 2), steel)
   const rim = new Shape()
   rim.moveTo(0.3, 0.1)
@@ -268,7 +267,7 @@ export function makeHero(): Man {
   rim.quadraticCurveTo(0.36, -0.1, 0.262, 0.085)
   rim.closePath()
   part(axeHead, new ExtrudeGeometry(rim, { depth: 0.046, ...bevel }).translate(0, 0, -0.023).rotateY(-Math.PI / 2), edgeM)
-  const cheek = part(axeHead, soft(0.12, 0.08, 0.05, 0.015), accentM, 0, 0.02, 0.07)
+  const cheek = part(axeHead, hull(ring(0, 0.06, 0.07, 0.06, 0.025, 4, Math.PI / 4), ring(0, -0.02, 0.07, 0.06, 0.025, 4, Math.PI / 4)), accentM)
 
   // ---------- poses ----------
   let phase = 0, runSpeed = 7
