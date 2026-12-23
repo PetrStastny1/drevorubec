@@ -165,5 +165,8 @@
   "item.shirt.white": "Bílá",
   "item.shirt.pink": "Růžová",
   "item.shirt.brown": "Hnědá",
-  "item.shirt.navy": "Námořnická"
+  "item.shirt.navy": "Námořnická",
+  "die.barrel": "Přejel tě sud",
+  "tip.barrel": "Sud se rozjede proti tobě a uhne do tvého pruhu: přeskoč ho.",
+  "tipkey.barrel": "Sud se rozjede proti tobě a uhne do tvého pruhu: přeskoč ho šipkou nahoru."
 }

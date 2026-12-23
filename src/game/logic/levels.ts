@@ -1,5 +1,5 @@
 // Level recipes. The path runs along +z; lanes are -1 left, 0 centre, 1 right (bitmask 1, 2, 4).
-export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure' | 'branch' | 'drop' | 'swing'
+export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure' | 'branch' | 'drop' | 'swing' | 'barrel'
 
 export interface Ob {
   kind: Kind
@@ -43,9 +43,14 @@ const branch = (z: number, tutorial = false) => ob('branch', z, { tutorial })
 const drop = (z: number) => ob('drop', z)
 /** A log on two ropes swinging across the path. */
 const swingLog = (z: number, phase: number) => ob('swing', z, { phase })
+/** A barrel standing in a lane; as you come near it starts rolling at you and bounces over into your lane. */
+const barrel = (z: number, lane: number) => ob('barrel', z, { lanes: lane })
 
 /** First level (1-based) where each newer trap can turn up; the first one of each comes on its own. */
-export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16 }
+/** The rolling barrel: how fast it rolls (m/s) and how many seconds of your run ahead it sets off. */
+export const BARREL_V = 3.2
+export const BARREL_LEAD = 2.2
+export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16, barrel: 50 }
 const log = (z: number, tutorial = false) => ob('log', z, { tutorial })
 const iron = (z: number) => ob('iron', z)
 const gap = (z: number, len = 2.6, tutorial = false) => ob('gap', z, { len, tutorial })
@@ -109,6 +114,8 @@ export function coinsFor(level: Level): Coin[] {
       case 'branch': row(o.z, 0.55); break
       case 'drop': row(o.z, COIN_HIGH - 0.2, 2); break
       case 'swing': row(o.z - 4, COIN_LOW); break
+      // up where a jump over the rolling barrel peaks, at about the spot it reaches you
+      case 'barrel': row(o.z - BARREL_V * (level.speed * BARREL_LEAD) / (level.speed + BARREL_V) - 1.5, COIN_HIGH, 2); break
       case 'lure': out.push({ z: o.z + 3.2 - 0.32 * level.speed, lane: 0, y: COIN_HIGH }); break
     }
   }
@@ -139,7 +146,7 @@ export function generate(i: number): Level {
     if (firstHere && level.obs.length === 2) k = firstHere
     else if (q < 0.08 * open.length && k !== 'tree' && k !== 'hive') k = open[Math.floor(q / 0.08)]!
     if (k === last && (k === 'swing' || k === 'drop')) k = 'branch'
-    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' ? 14 : 12
+    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' || k === 'barrel' ? 18 : 12
     if (z + need > level.finish - 8) break
     const lane = 1 << Math.floor(r() * 3)
     const free = 1 << Math.floor(r() * 3)
@@ -162,6 +169,7 @@ export function generate(i: number): Level {
       case 'branch': level.obs.push(branch(z, i + 1 === FIRST.branch && !level.obs.some((o) => o.kind === 'branch'))); break
       case 'drop': level.obs.push(drop(z)); break
       case 'swing': level.obs.push(swingLog(z + 2, r() * Math.PI * 2)); z += 4; break
+      case 'barrel': level.obs.push(barrel(z + 8, lane)); z += 8; break
     }
     last = k
     z += level.speed * gapSec + r() * 4

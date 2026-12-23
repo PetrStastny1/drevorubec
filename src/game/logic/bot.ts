@@ -1,6 +1,6 @@
 // A simple player that proves every level can be finished: the same gestures a person makes, at the last safe moment.
 import { LANE_W, laneBit, segDist, swarmHome, swingAhead, hivePhase, step, startRun, NO_GEAR, TALL, type Act, type Gear, type Run } from './run.ts'
-import type { Level } from './levels.ts'
+import { BARREL_V, type Level } from './levels.ts'
 
 export function botAct(run: Run): Act {
   for (const s of run.obs) {
@@ -15,6 +15,11 @@ export function botAct(run: Run): Act {
     // the spilled log: jump so the top of the arc passes over it, a touch early for a player's lag
     if (o.kind === 'spill' && s.triggered && dz > 0.3 * run.level.speed && dz < 0.42 * run.level.speed + 0.1 && run.py <= 0.001) return 'jump'
     if ((o.kind === 'branch' || o.kind === 'drop') && !s.done && dz > 0 && dz < run.level.speed * 0.28 && run.t > run.slideUntil - 0.2) return 'slide'
+    // the rolling barrel coming down your lane: jump so it rolls under you
+    if (o.kind === 'barrel' && s.triggered && !s.done && s.hopped && Math.abs(s.toX! - run.px) < 1.2 && run.py <= 0.001) {
+      const rel = s.bz! - run.pz, close = run.level.speed + BARREL_V
+      if (rel > close * 0.3 && rel < close * 0.45) return 'jump'
+    }
     if (o.kind === 'hive' && !s.done && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
   }
   let bad = 0

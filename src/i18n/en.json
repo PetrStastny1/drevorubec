@@ -165,5 +165,8 @@
   "item.shirt.white": "White",
   "item.shirt.pink": "Pink",
   "item.shirt.brown": "Brown",
-  "item.shirt.navy": "Navy"
+  "item.shirt.navy": "Navy",
+  "die.barrel": "A barrel rolled you over",
+  "tip.barrel": "The barrel rolls at you and swerves into your lane: jump it.",
+  "tipkey.barrel": "The barrel rolls at you and swerves into your lane: jump it with the up arrow."
 }

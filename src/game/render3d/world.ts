@@ -7,7 +7,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng } from '../logic/levels.ts'
-import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
+import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import type { Man } from './hero.ts'
 import { loadLumberjack } from './lumberjack.ts'
@@ -27,6 +27,8 @@ const spillLanes = (lanes: number) => {
 }
 
 const BEES = 28
+/** The rolling barrel's radius (its hit height in run.ts is a little above twice this). */
+const BARREL_R = 0.36
 
 /** Four little yellow stars that circle a dazed head. */
 function dizzyStars(): Group {
@@ -814,6 +816,32 @@ export class World {
         parts.push(arm)
         break
       }
+      case 'barrel': {
+        // a fat oak barrel with dark iron hoops, standing on its side across the lane, ready to roll at you
+        const b = new Group()
+        const body = new Mesh(new CylinderGeometry(BARREL_R, BARREL_R, 0.95, 16, 4).rotateZ(Math.PI / 2), this.mats.pileBark)
+        const pos = body.geometry.attributes.position!
+        // the belly: wider in the middle than at the ends
+        for (let k = 0; k < pos.count; k++) { const x = pos.getX(k), f = 1 + 0.14 * (1 - (x / 0.475) ** 2); pos.setY(k, pos.getY(k) * f); pos.setZ(k, pos.getZ(k) * f) }
+        body.geometry.computeVertexNormals()
+        body.castShadow = true
+        b.add(body)
+        for (const hx of [-0.36, -0.12, 0.12, 0.36]) {
+          const r = BARREL_R * (1 + 0.14 * (1 - (hx / 0.475) ** 2)) + 0.012
+          const hoop = new Mesh(new CylinderGeometry(r, r, 0.05, 16, 1, true).rotateZ(Math.PI / 2), this.mats.ironBand)
+          hoop.position.x = hx
+          b.add(hoop)
+        }
+        for (const sx of [-1, 1]) {
+          const lid = new Mesh(new CylinderGeometry(BARREL_R - 0.02, BARREL_R - 0.02, 0.02, 16).rotateZ(Math.PI / 2), this.mats.rings)
+          lid.position.x = sx * 0.476
+          b.add(lid)
+        }
+        b.position.set(X(baitX(o)), BARREL_R, 0)
+        root.add(b)
+        parts.push(b)
+        break
+      }
       case 'pile':
       case 'spill': {
         for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l)) root.add(this.stack(l))
@@ -1031,7 +1059,7 @@ export class World {
         if (k >= 0) this.chopLead[k] = lead
         this.man.swing(lead / 0.72)
       }
-      if (e === 'jump') this.man.jump()
+      if (e === 'jump') this.man.jump((2 * jumpV(run)) / 30)
       if (e === 'land') this.man.land()
       if (e === 'die') { this.man.die(run.dead ?? undefined); this.shake = 0.35 }
       if (e === 'revive') { this.man.land(); this.snap = true }
@@ -1071,7 +1099,7 @@ export class World {
     const held = !menu && !run.dead && !run.won && run.py <= 0.001 && run.pz >= run.stopAtZ - 0.01
     this.heldFor = held ? this.heldFor + dt : 0
     if (this.heldFor > 0.12 && !this.standing) { this.standing = true; m.idle() }
-    else if (!held && this.standing) { this.standing = false; if (!menu && !run.dead && !run.won) m.land() }
+    else if (!held && this.standing) { this.standing = false; if (!menu && !run.dead && !run.won && run.py <= 0.001) m.land() }
     m.update(dt)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
     if (this.coins) this.coins.visible = !run.dead && !replay
@@ -1089,9 +1117,9 @@ export class World {
         m.root.position.y = Math.max(-40, (run.dead === 'rot' ? -0.35 : Math.min(run.py, -0.2)) - (run.dead === 'rot' ? 1.6 : 3.2) * d * d)
       }
       // knocked back off what he ran into, so he lands in front of it, not on it
-      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill' || run.dead === 'ironrun') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
+      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill' || run.dead === 'ironrun' || run.dead === 'barrel') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
       // knocked silly: stars round his head
-      if (run.dead === 'ironrun' || run.dead === 'iron' || run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing') {
+      if (run.dead === 'ironrun' || run.dead === 'iron' || run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'barrel') {
         if (!this.dizzy) { this.dizzy = dizzyStars(); this.level.add(this.dizzy) }
         const head = this.man.root.getObjectByName('mixamorigHead')
         if (head) head.getWorldPosition(this.dizzy.position)
@@ -1171,6 +1199,17 @@ export class World {
           rope.scale.y = top - bottom
           rope.position.y = (top + bottom) / 2
         }
+      }
+      if (o.kind === 'barrel') {
+        const b = v.parts[0]!
+        if (s.triggered && s.bz !== undefined) {
+          const age = t - s.t0
+          // rolling at you, with a little bounce as it hops over into your lane
+          const hop = Math.max(0, 1 - Math.abs(age - 0.6) / 0.15) * 0.35
+          b.position.set(X(s.bx!), BARREL_R + hop, s.bz - o.z)
+          b.rotation.x = (s.bz - o.z) / BARREL_R
+        }
+        b.visible = !(s.done && s.bz !== undefined && s.bz < run.pz - 6)
       }
       if (o.kind === 'spill' && s.triggered) {
         const k = Math.min(1, (t - s.t0) / SPILL_ROLL)

@@ -1,5 +1,5 @@
 // The run: pure, deterministic rules at a fixed 60 Hz step. No DOM, no clock, no randomness.
-import type { Coin, Level, Ob } from './levels.ts'
+import { BARREL_LEAD, BARREL_V, type Coin, type Level, type Ob } from './levels.ts'
 
 export const DT = 1 / 60
 export const LANE_W = 1.6
@@ -32,7 +32,7 @@ export interface Gear { axe: number; helmet: number; boots: number; magnet: numb
 export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0, magnet: 0, luck: 0, wind: 0 }
 
 export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
-export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun'
+export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun' | 'barrel'
 export type Hint = 'chop' | 'jump' | 'dodge' | 'slide' | 'hive'
 
 export interface ObState {
@@ -47,6 +47,11 @@ export interface ObState {
   /** Swinging log: time shift that brings it across the path as he arrives, and where that shift is heading. */
   warp?: number
   warpTo?: number
+  /** Rolling barrel: where it is now (x, z), the x it is heading for, and whether it has bounced into your lane. */
+  bx?: number
+  bz?: number
+  toX?: number
+  hopped?: boolean
   /** Falling tree: base and tip of the trunk on the path. */
   baseX: number
   baseZ: number
@@ -56,7 +61,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland' | 'barrel'
 
 export interface Run {
   level: Level
@@ -394,6 +399,26 @@ function hazards(run: Run): void {
         }
         const under = o.kind === 'drop' ? dropUnder(s, run.t) : BRANCH_LOW
         if (Math.abs(run.pz - o.z) < 0.45 && run.py + bodyHeight(run) > under) { hit(run, 'branch', s); if (run.dead) return }
+        break
+      }
+      case 'barrel': {
+        const v = run.level.speed
+        if (!s.triggered && o.z - run.pz < v * BARREL_LEAD) {
+          s.triggered = true
+          s.t0 = run.t
+          s.bx = s.toX = baitX(o)
+          s.bz = o.z
+          run.events.push('barrel')
+        }
+        if (s.triggered && !s.done) {
+          const age = run.t - s.t0
+          s.bz = o.z - BARREL_V * age
+          // the troll: half a second after it sets off it bounces over into the lane you are in
+          if (age >= 0.5 && !s.hopped) { s.hopped = true; s.toX = run.lane * LANE_W }
+          s.bx! += clamp(s.toX! - s.bx!, -6 * DT, 6 * DT)
+          if (Math.abs(run.pz - s.bz) < 0.55 && Math.abs(run.px - s.bx!) < 0.85 && run.py < 0.8) { hit(run, 'barrel', s); if (run.dead) return }
+          if (s.bz < run.pz - 4) s.done = true
+        }
         break
       }
       case 'swing': {

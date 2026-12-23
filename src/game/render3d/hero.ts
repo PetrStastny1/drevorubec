@@ -10,7 +10,8 @@ export interface Man {
   run(speed: number): void
   /** A chop; dur: seconds the whole swing takes (the axe lands about 70 % of the way through). */
   swing(dur?: number): void
-  jump(): void
+  /** A jump; air: seconds he will be off the ground, so the clip lasts exactly that long. */
+  jump(air?: number): void
   land(): void
   /** The end of a run, played as a comic fall that fits what got him. */
   die(why?: string): void
