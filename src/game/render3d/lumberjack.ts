@@ -231,10 +231,25 @@ export async function loadLumberjack(): Promise<() => Man> {
       // the forearm, elbow to wrist: in a chop the axe goes on along it
       cFwd.copy(at(hand)).sub(at(fore)).normalize()
       cDir.lerp(cFwd, k).normalize()
-      // turn the wrist so the handle in the fist points there
+      // turn the wrist so the handle in the fist points there. Running, the whole fist is held still (knuckles
+      // forward), so the axe does not twist in the palm as the arm swings; in a chop only the handle's direction is set
       handle(cSide)
+      cQ.setFromUnitVectors(cSide, cDir)
+      if (k < 1) {
+        hZ.copy(fist).sub(at(hand)).addScaledVector(cSide, -tmp.copy(fist).sub(at(hand)).dot(cSide)).normalize()
+        hY.crossVectors(hZ, cSide)
+        hM.makeBasis(cSide, hY, hZ)
+        hQ.setFromRotationMatrix(hM)
+        // where the knuckles should face: forward, square to the handle
+        const up = tmp.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize().applyQuaternion(rQ)
+        hZ.set(0, 0, 1).applyQuaternion(rQ).addScaledVector(up, -hZ.dot(up)).normalize()
+        hY.crossVectors(hZ, up)
+        hM.makeBasis(up, hY, hZ)
+        const held = new Quaternion().setFromRotationMatrix(hM).multiply(hQ.invert())
+        cQ.slerp(held, 1 - k)
+      }
       hand.getWorldQuaternion(bQ)
-      bQ.premultiply(cQ.setFromUnitVectors(cSide, cDir))
+      bQ.premultiply(cQ)
       fore.getWorldQuaternion(cQ)
       hand.quaternion.copy(cQ.invert().multiply(bQ))
       root.updateMatrixWorld(true)
