@@ -100,5 +100,21 @@
   "where.canyon": "Rudý kaňon",
   "where.blossom": "Rozkvetlý háj",
   "when.morning": "ráno",
-  "when.evening": "večer"
+  "when.evening": "večer",
+  "gift.title": "Denní dárek",
+  "gift.day": "Den {n} v řadě. Zítra bude větší.",
+  "gift.take": "Vzít",
+  "wear": "Obléct",
+  "wearing": "Na sobě",
+  "tab.gear": "Vybavení",
+  "tab.shirts": "Košile",
+  "item.shirt.red": "Červená kostka",
+  "item.shirt.blue": "Modrá kostka",
+  "item.shirt.green": "Lesní zelená",
+  "item.shirt.black": "Noční černá",
+  "item.shirt.orange": "Reflexní oranžová",
+  "item.shirt.gold": "Zlatá legenda",
+  "stars.1": "Seber víc mincí pro další hvězdy",
+  "stars.2": "Skoro! Seber téměř všechny mince bez nárazu.",
+  "stars.3": "Dokonalý běh!"
 }

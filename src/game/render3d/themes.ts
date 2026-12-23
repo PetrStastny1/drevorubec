@@ -110,3 +110,12 @@ export function themeFor(index: number): Theme {
   const place = PLACES[index % PLACES.length]!
   return timeOfDay(place, Math.floor(index / PLACES.length) % 3)
 }
+
+/** What the path itself is made of. Changes every level, out of step with the places, so the pairs keep changing too. */
+export type TrackKind = 'boardwalk' | 'rope' | 'logs' | 'stone' | 'rails' | 'trunk'
+export const TRACKS: TrackKind[] = ['boardwalk', 'rope', 'logs', 'stone', 'rails', 'trunk']
+
+/** The track of level `index` (0-based): never the same as the level before. */
+export function trackFor(index: number): TrackKind {
+  return TRACKS[(index * 5 + 2 * Math.floor(index / 12)) % TRACKS.length]!
+}

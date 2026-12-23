@@ -100,5 +100,21 @@
   "where.canyon": "Red Canyon",
   "where.blossom": "Blossom Grove",
   "when.morning": "morning",
-  "when.evening": "evening"
+  "when.evening": "evening",
+  "gift.title": "Daily gift",
+  "gift.day": "Day {n} in a row. Tomorrow's is bigger.",
+  "gift.take": "Take it",
+  "wear": "Wear",
+  "wearing": "Wearing",
+  "tab.gear": "Gear",
+  "tab.shirts": "Shirts",
+  "item.shirt.red": "Red plaid",
+  "item.shirt.blue": "Blue plaid",
+  "item.shirt.green": "Forest green",
+  "item.shirt.black": "Night black",
+  "item.shirt.orange": "Hi-vis orange",
+  "item.shirt.gold": "Golden legend",
+  "stars.1": "Grab more coins for more stars",
+  "stars.2": "Close! Nearly all coins and no knocks.",
+  "stars.3": "Perfect run!"
 }

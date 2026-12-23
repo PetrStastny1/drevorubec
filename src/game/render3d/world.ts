@@ -1,6 +1,6 @@
 // The treetop walkway, drawn with three.js. Reads the run, never changes it. Logic x is mirrored (three.js looks down +z with +x to the left).
 import {
-  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
+  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
@@ -11,7 +11,7 @@ import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase,
 import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import { loadMan, type Man } from './man.ts'
 import { t } from '../../i18n/index.ts'
-import { themeFor, type Crown, type Drift, type Theme } from './themes.ts'
+import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
@@ -121,6 +121,8 @@ export class World {
       sign: new MeshStandardMaterial({ map: this.tex.sign, roughness: 0.8 }),
       rot: new MeshStandardMaterial({ map: this.tex.board, color: '#8f9a6a', roughness: 1 }),
       leafGreen: new MeshLambertMaterial({ color: '#3f8a3a', flatShading: true }),
+      stone: new MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }),
+      logDeck: new MeshStandardMaterial({ map: this.tex.bark, color: '#ffffff', roughness: 0.9 }),
       gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
     }
     this.buildSky()
@@ -135,6 +137,7 @@ export class World {
   private drift: Drift = 'leaves'
   private themeKey = ''
   private theme: Theme = themeFor(0)
+  private clothes: [string, string] = ['#9e1009', '#2f4a6b']
 
   private buildSky(): void {
     const s = this.scene
@@ -256,6 +259,12 @@ export class World {
   }
 
   // ---------- per level ----------
+  /** The shirt and trousers to put on the lumberjack from the next build on. */
+  wear(shirt: string, pants: string): void {
+    this.clothes = [shirt, pants]
+    this.man?.wear(shirt, pants)
+  }
+
   build(run: Run): void {
     const index = Math.max(0, levels().indexOf(run.level))
     this.applyTheme(themeFor(index), 7 + index * 131)
@@ -274,33 +283,41 @@ export class World {
     const r = rng(lv.place * 31 + lv.obs.length)
     const q = new Quaternion(), col = new Color()
 
-    // boards across the walkway
+    const track = trackFor(index)
+    const deckMat = track === 'stone' ? this.mats.stone : this.mats.board
+    const tones = track === 'stone' ? ['#b9b3a6', '#a8a295', '#c6c0b2', '#9d978a'] : track === 'trunk' ? ['#8a5a36', '#7d5232', '#93623c'] : ['#c7865a', '#b87a50', '#d19466', '#a96d46']
+    // the deck: boards, slats with gaps, round logs, stone slabs, sleepers, or the flat top of one huge trunk
+    const step = { boardwalk: 0.31, rope: 0.44, logs: 0.42, stone: 1.05, rails: 0.62, trunk: 1.4 }[track]
+    const depth = { boardwalk: 0.27, rope: 0.3, logs: 0.4, stone: 1.0, rails: 0.5, trunk: 1.4 }[track]
+    const thick = { boardwalk: 0.1, rope: 0.07, logs: 0.4, stone: 0.3, rails: 0.14, trunk: 0.2 }[track]
+    const deckY = -thick / 2 - 0.02
     const boards: Matrix4[] = [], colors: Color[] = []
     const rotBoards: Matrix4[] = []
-    const tones = ['#c7865a', '#b87a50', '#d19466', '#a96d46']
-    for (let z = zStart; z < zEnd; z += 0.31) {
-      const zc = z + 0.14
+    for (let z = zStart; z < zEnd; z += step) {
+      const zc = z + step / 2
       if (inGap(zc)) continue
       let rotMask = 0
-      for (const o of rots) if (zc > o.z && zc < o.z + o.len) rotMask |= o.lanes
-      const yaw = (r() - 0.5) * 0.025
+      for (const o of rots) if (zc > o.z - depth / 2 && zc < o.z + o.len + depth / 2) rotMask |= o.lanes
+      const yaw = (r() - 0.5) * (track === 'stone' ? 0.06 : 0.025)
       q.setFromAxisAngle(UP, yaw)
-      const tone = col.set(tones[Math.floor(r() * tones.length)]).multiplyScalar(0.9 + r() * 0.2).clone()
+      const tone = col.set(tones[Math.floor(r() * tones.length)]!).multiplyScalar(0.9 + r() * 0.2).clone()
+      const dy = track === 'stone' ? (r() - 0.5) * 0.04 : 0
       if (!rotMask || !run.seenRotten) {
-        boards.push(new Matrix4().compose(new Vector3((r() - 0.5) * 0.08, -0.07, zc), q, new Vector3(HALF * 2 - 0.1, 0.1, 0.27)))
+        boards.push(new Matrix4().compose(new Vector3((r() - 0.5) * 0.08, deckY + dy, zc), q, new Vector3(HALF * 2 - 0.1, thick, depth)))
         colors.push(tone)
       } else {
         for (let l = -1; l <= 1; l++) {
           const w = l === 0 ? LANE_W - 0.03 : LANE_W + 0.18
-          const mat = new Matrix4().compose(new Vector3(X(l * (LANE_W + 0.1)), -0.07, zc), q, new Vector3(w, 0.1, 0.27))
+          const mat = new Matrix4().compose(new Vector3(X(l * (LANE_W + 0.1)), deckY, zc), q, new Vector3(w, thick, depth))
           if (rotMask & laneBit(l)) rotBoards.push(mat)
           else { boards.push(mat); colors.push(tone) }
         }
       }
     }
-    const boardGeo = new BoxGeometry(1, 1, 1)
-    const im = new InstancedMesh(boardGeo, this.mats.board, boards.length)
-    boards.forEach((b, i) => { im.setMatrixAt(i, b); im.setColorAt(i, colors[i]) })
+    // round logs lie across the path; everything else is a box
+    const boardGeo = track === 'logs' ? new CylinderGeometry(0.5, 0.5, 1, 10).rotateZ(Math.PI / 2) : new BoxGeometry(1, 1, 1)
+    const im = new InstancedMesh(boardGeo, track === 'logs' ? this.mats.logDeck : deckMat, boards.length)
+    boards.forEach((b, i) => { im.setMatrixAt(i, b); im.setColorAt(i, colors[i]!) })
     im.receiveShadow = true
     this.level.add(im)
     if (rotBoards.length) {
@@ -310,12 +327,12 @@ export class World {
       this.level.add(rm)
     }
 
-    // solid spans between gaps: stringers, posts, ropes, beams below
+    // solid spans between gaps, and what holds them up and keeps you on them
     const spans: [number, number][] = []
     let s0 = zStart
     for (const g of [...gaps].sort((a, b) => a.z - b.z)) { spans.push([s0, g.z]); s0 = g.z + g.len }
     spans.push([s0, zEnd])
-    const posts: Matrix4[] = [], beams: Matrix4[] = [], ropes: Matrix4[] = [], lanterns: Matrix4[] = []
+    const posts: Matrix4[] = [], beams: Matrix4[] = [], ropes: Matrix4[] = [], lanterns: Matrix4[] = [], stones: Matrix4[] = [], steel: Matrix4[] = []
     const ropeAt = (a: Vector3, b: Vector3, thick: number) => {
       const mid = a.clone().add(b).multiplyScalar(0.5)
       const dir = b.clone().sub(a)
@@ -326,23 +343,78 @@ export class World {
       const L = b - a
       if (L < 0.2) continue
       for (const side of [-1, 1]) {
-        beams.push(new Matrix4().compose(new Vector3(X(side * (HALF - 0.12)), -0.3, (a + b) / 2), new Quaternion(), new Vector3(0.32, 0.34, L)))
         const px = X(side * (HALF + 0.05))
-        let n = 0
-        for (let z = a + 0.3; z < b - 0.2; z += 2.1, n++) {
-          posts.push(new Matrix4().compose(new Vector3(px, 0.5, z), new Quaternion(), new Vector3(0.13, 1.24, 0.13)))
-          if (n % 3 === 1) lanterns.push(new Matrix4().compose(new Vector3(px, 1.32, z), new Quaternion(), new Vector3(0.18, 0.2, 0.18)))
-          if (z + 2.1 < b - 0.2) {
-            for (const [y, sag] of [[1.08, 0.09], [0.55, 0.06]]) {
-              const p1 = new Vector3(px, y, z), p2 = new Vector3(px, y, z + 2.1)
-              const mid = p1.clone().add(p2).multiplyScalar(0.5); mid.y -= sag
-              ropeAt(p1, mid, 0.045); ropeAt(mid, p2, 0.045)
+        if (track === 'boardwalk' || track === 'logs') {
+          // stringers under the deck, posts with rope rails (logs: one low log rail)
+          beams.push(new Matrix4().compose(new Vector3(X(side * (HALF - 0.12)), -0.3 - (track === 'logs' ? 0.2 : 0), (a + b) / 2), new Quaternion(), new Vector3(0.32, 0.34, L)))
+          let n = 0
+          const gapZ = track === 'logs' ? 2.6 : 2.1
+          for (let z = a + 0.3; z < b - 0.2; z += gapZ, n++) {
+            posts.push(new Matrix4().compose(new Vector3(px, track === 'logs' ? 0.25 : 0.5, z), new Quaternion(), new Vector3(track === 'logs' ? 0.2 : 0.13, track === 'logs' ? 0.7 : 1.24, track === 'logs' ? 0.2 : 0.13)))
+            if (n % 3 === 1) lanterns.push(new Matrix4().compose(new Vector3(px, track === 'logs' ? 0.72 : 1.32, z), new Quaternion(), new Vector3(0.18, 0.2, 0.18)))
+            if (z + gapZ < b - 0.2) {
+              if (track === 'logs') ropeAt(new Vector3(px, 0.55, z), new Vector3(px, 0.55, z + gapZ), 0.16)
+              else for (const [y, sag] of [[1.08, 0.09], [0.55, 0.06]] as const) {
+                const p1 = new Vector3(px, y, z), p2 = new Vector3(px, y, z + gapZ)
+                const mid = p1.clone().add(p2).multiplyScalar(0.5); mid.y -= sag
+                ropeAt(p1, mid, 0.045); ropeAt(mid, p2, 0.045)
+              }
             }
           }
+        } else if (track === 'rope') {
+          // a rope bridge: two thick hand ropes, thin hangers down to every second slat, tall posts only at the ends
+          const hy = 1.15
+          for (let z = a; z < b - 0.01; z += 1.6) {
+            const z2 = Math.min(b, z + 1.6)
+            ropeAt(new Vector3(px, hy, z), new Vector3(px, hy, z2), 0.07)
+            ropeAt(new Vector3(px, -0.06, z), new Vector3(px, -0.06, z2), 0.06)
+            ropeAt(new Vector3(px, hy, z), new Vector3(px, -0.06, z + 0.8), 0.025)
+          }
+          for (const z of [a + 0.2, b - 0.2]) {
+            posts.push(new Matrix4().compose(new Vector3(px, 0.2, z), new Quaternion(), new Vector3(0.2, 2.4, 0.2)))
+            lanterns.push(new Matrix4().compose(new Vector3(px, 1.5, z), new Quaternion(), new Vector3(0.2, 0.22, 0.2)))
+          }
+        } else if (track === 'stone') {
+          // a stone causeway: kerb blocks along the edges, now and then a pillar going down
+          for (let z = a + 0.4; z < b - 0.3; z += 1.3)
+            stones.push(new Matrix4().compose(new Vector3(px, 0.08, z), new Quaternion().setFromAxisAngle(UP, (r() - 0.5) * 0.2), new Vector3(0.34, 0.34 + r() * 0.12, 0.9)))
+        } else if (track === 'rails') {
+          // a forest railway: two steel rails on the sleepers, iron posts with a chain
+          steel.push(new Matrix4().compose(new Vector3(X(side * 1.15), 0.06, (a + b) / 2), new Quaternion(), new Vector3(0.1, 0.12, L)))
+          for (let z = a + 0.5; z < b - 0.3; z += 3) {
+            posts.push(new Matrix4().compose(new Vector3(px, 0.45, z), new Quaternion(), new Vector3(0.09, 1.1, 0.09)))
+            if (z + 3 < b - 0.3) {
+              const p1 = new Vector3(px, 0.95, z), p2 = new Vector3(px, 0.95, z + 3)
+              const mid = p1.clone().add(p2).multiplyScalar(0.5); mid.y -= 0.18
+              ropeAt(p1, mid, 0.04); ropeAt(mid, p2, 0.04)
+            }
+          }
+          for (let z = a + 2; z < b - 0.3; z += 9) lanterns.push(new Matrix4().compose(new Vector3(px, 1.05, z), new Quaternion(), new Vector3(0.2, 0.22, 0.2)))
+        } else if (track === 'trunk') {
+          // the top of one enormous fallen trunk: bark sides curving down, a few broken branch stubs
+          for (let z = a + 1; z < b - 0.5; z += 5 + r() * 4)
+            if (r() < 0.5) posts.push(new Matrix4().compose(new Vector3(px * 1.05, 0.15, z), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side * 0.9), new Vector3(0.22, 1.2, 0.22)))
         }
       }
-      for (let z = a + 0.6; z < b - 0.3; z += 2.6)
-        beams.push(new Matrix4().compose(new Vector3(0, -0.55, z), new Quaternion(), new Vector3(HALF * 2 + 0.6, 0.24, 0.26)))
+      if (track === 'boardwalk' || track === 'logs' || track === 'rails')
+        for (let z = a + 0.6; z < b - 0.3; z += 2.6)
+          beams.push(new Matrix4().compose(new Vector3(0, -0.55 - (track === 'logs' ? 0.2 : 0), z), new Quaternion(), new Vector3(HALF * 2 + 0.6, 0.24, 0.26)))
+      if (track === 'stone')
+        for (let z = a + 3; z < b - 2; z += 9 + r() * 4)
+          stones.push(new Matrix4().compose(new Vector3(0, -11, z), new Quaternion().setFromAxisAngle(UP, r()), new Vector3(3.2, 21.4, 2.4)))
+      if (track === 'trunk' && L > 0.5) {
+        const body = new Mesh(new CylinderGeometry(3.4, 3.4, L, 20, 1, true), this.mats.trunk)
+        body.rotation.x = Math.PI / 2
+        body.position.set(0, -3.45, (a + b) / 2)
+        body.receiveShadow = true
+        this.level.add(body)
+        for (const end of [a, b]) {
+          const ring = new Mesh(new CircleGeometry(3.4, 20), this.mats.rings)
+          ring.position.set(0, -3.45, end)
+          ring.rotation.y = end === a ? Math.PI : 0
+          this.level.add(ring)
+        }
+      }
     }
     const inst = (geo: BufferGeometry, mat: Material, list: Matrix4[], shadow = false) => {
       if (!list.length) return
@@ -353,15 +425,17 @@ export class World {
       this.level.add(mesh)
     }
     inst(new BoxGeometry(1, 1, 1), this.mats.beam, beams)
-    inst(new CylinderGeometry(0.5, 0.5, 1, 8), this.mats.post, posts, true)
-    inst(new CylinderGeometry(0.5, 0.5, 1, 5), this.mats.rope, ropes)
+    inst(new CylinderGeometry(0.5, 0.5, 1, 8), track === 'rails' ? this.mats.iron : track === 'trunk' ? this.mats.trunk : this.mats.post, posts, true)
+    inst(new CylinderGeometry(0.5, 0.5, 1, 5), track === 'rails' ? this.mats.iron : this.mats.rope, ropes)
     inst(new SphereGeometry(0.5, 10, 8), this.mats.lantern, lanterns)
+    inst(new BoxGeometry(1, 1, 1), this.mats.stone, stones, true)
+    inst(new BoxGeometry(1, 1, 1), this.mats.iron, steel)
 
     // broken ends at the gaps
     for (const g of gaps) {
       for (const [z, dir] of [[g.z, 1], [g.z + g.len, -1]] as const) {
         for (let i = 0; i < 3; i++) {
-          const b = new Mesh(boardGeo, this.mats.board)
+          const b = new Mesh(boardGeo, track === 'logs' ? this.mats.logDeck : deckMat)
           b.scale.set(0.9 + r() * 0.5, 0.08, 0.26)
           b.position.set(X((i - 1) * 1.5 + (r() - 0.5) * 0.5), -0.45, z + dir * 0.1)
           b.rotation.set(dir * (0.9 + r() * 0.5), (r() - 0.5) * 0.5, 0)
@@ -374,6 +448,7 @@ export class World {
     let supportCrown: BufferGeometry | undefined
     let side = 1
     for (let z = 6; z < zEnd - 4; z += 16 + r() * 5) {
+      if (track === 'stone' || track === 'trunk' || track === 'rope') break
       if (gaps.some((g) => Math.abs(g.z - z) < 4) || lv.obs.some((o) => o.kind === 'tree' && Math.abs(o.z + 7 - z) < 9)) continue
       const tx = X(side * (HALF + 1.8))
       const trunk = new Mesh(new CylinderGeometry(0.75, 0.95, 56, 12), this.mats.trunk)
@@ -421,6 +496,7 @@ export class World {
 
     this.man = this.makeMan()
     this.man.dress(run.gear)
+    this.man.wear(...this.clothes)
     this.level.add(this.man.root)
     this.man.land()
     this.snap = true

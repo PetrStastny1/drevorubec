@@ -29,13 +29,14 @@ function part(clip: AnimationClip, upper: boolean, name: string): AnimationClip 
 }
 
 /** Red-and-black plaid painted in the shader from the model's own (bind pose) position: the model has no UVs. */
-function plaid(m: MeshStandardMaterial): void {
+function plaid(m: MeshStandardMaterial, shirt: { value: Color }): void {
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uShirt = shirt
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPlaid;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlaid = position;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPlaid;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPlaid;\nuniform vec3 uShirt;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -43,8 +44,7 @@ function plaid(m: MeshStandardMaterial): void {
         float bx = step(0.5, fract(vPlaid.x * sc));
         float by = step(0.5, fract(vPlaid.y * sc + 0.25));
         float k = 0.5 * bx + 0.5 * by;
-        vec3 red = vec3(0.62, 0.06, 0.05);
-        diffuseColor.rgb = red * (1.0 - 0.72 * k) * (1.0 - 0.3 * bx * by);`,
+        diffuseColor.rgb = uShirt * (1.0 - 0.72 * k) * (1.0 - 0.3 * bx * by);`,
       )
   }
 }
@@ -62,6 +62,8 @@ export interface Man {
   axe: Object3D
   /** Shows the bought upgrades: helmet, axe head and boots by their step (0..3). */
   dress(gear: { axe: number; helmet: number; boots: number }): void
+  /** Puts on a shirt (and its trousers). */
+  wear(shirt: string, pants: string): void
   /** Sliding under a branch: lean back low on the planks (eased in and out). */
   slide(on: boolean): void
   /** The helmet took a knock: it flies up and comes back, or is gone when it was the last one. */
@@ -78,6 +80,9 @@ export async function loadMan(): Promise<() => Man> {
     const model = clone(source) as Group
     const root = new Group()
     root.add(model)
+    // shirt colour as the shader takes it (the plaid numbers were picked as sRGB values)
+    const shirtU = { value: new Color(0.62, 0.06, 0.05) }
+    let pantsMat: MeshStandardMaterial | null = null
     const mats = new Map<string, Material>()
     model.traverse((o) => {
       const mesh = o as SkinnedMesh
@@ -90,9 +95,9 @@ export async function loadMan(): Promise<() => Man> {
         const m = (m0 as MeshStandardMaterial).clone()
         m.roughness = 0.85
         m.metalness = 0
-        if (name === 'Shirt') plaid(m)
+        if (name === 'Shirt') plaid(m, shirtU)
         if (name === 'Shirt2') m.color = new Color('#2b2320')
-        if (name === 'Pants') m.color = new Color('#2f4a6b')
+        if (name === 'Pants') { m.color = new Color('#2f4a6b'); pantsMat = m }
         if (name === 'Shoes') m.color = new Color('#4a2d18')
         if (name === 'Socks') m.color = new Color('#6b5a48')
         if (name === 'Hair' || name === 'Hair2') m.color = new Color('#5a3418')
@@ -252,6 +257,7 @@ export async function loadMan(): Promise<() => Man> {
       dress,
       bonk(last) { bonkT = 0; bonkLast = last },
       slide(on) { slideOn = on },
+      wear(shirt, pants) { shirtU.value.set(shirt).convertLinearToSRGB(); pantsMat?.color.set(pants) },
       update(dt) {
         if (bonkT >= 0) {
           bonkT += dt

@@ -5,6 +5,7 @@ import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
 import { botAct } from '../game/logic/bot.ts'
 import { revive } from '../game/logic/run.ts'
 import { themeFor } from '../game/render3d/themes.ts'
+import { dailyGift, OUTFITS, starsFor } from '../game/logic/rewards.ts'
 import { buy, ITEMS, MAX_STEP, nextPrice, type Item } from '../game/logic/shop.ts'
 import { World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
@@ -35,6 +36,13 @@ let acc = 0
 let queued: Act = 'none'
 let bot = params.has('bot')
 let gamesPlayed = 0
+let shopTab: 'gear' | 'shirts' = 'gear'
+/** Stars of the last win, for its card. */
+let lastStars = 0
+/** Today in the player's own time zone, as the daily gift counts days. */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const outfitOf = (id: string) => OUTFITS.find((o) => o.id === id) ?? OUTFITS[0]!
+const starRow = (n: number, cls = '') => `<span class="stars ${cls}">${[0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}">${icon('star')}</i>`).join('')}</span>`
 /** An ad is on screen (or a level is being started behind one): every input waits. */
 let adRunning = false
 /** Reset asks twice. */
@@ -69,7 +77,8 @@ function show(next: Screen): void {
   if (next !== 'settings') resetArmed = false
   const next1 = Math.min(save.unlocked, LEVEL_COUNT - 1)
   switch (next) {
-    case 'title':
+    case 'title': {
+      const gift = dailyGift(save.dailyLast, save.dailyStreak, today())
       render(`
         <div class="logo"><h1>${t('title')}</h1></div>
         <div class="stack">
@@ -78,8 +87,16 @@ function show(next: Screen): void {
           <button class="btn" data-act="levels">${icon('map')} ${t('levels')}</button>
           <button class="btn" data-act="settings">${icon('settings')} ${t('settings')}</button>
         </div>
-        <div class="wood">${icon('coins', 'gold')} ${save.coins}</div>`, 'title')
+        <div class="wood">${icon('coins', 'gold')} ${save.coins}</div>
+        ${gift ? `<div class="gift-veil"><div class="card gift">
+          <div class="giftpic">${icon('gift')}</div>
+          <h2>${t('gift.title')}</h2>
+          <p>${t('gift.day', { n: gift.streak })}</p>
+          <div class="gain">${icon('coins', 'gold')} +${gift.coins}</div>
+          <button class="btn go" data-act="gift">${icon('check')} ${t('gift.take')}</button>
+        </div></div>` : ''}`, 'title')
       break
+    }
     case 'levels': {
       const page = Math.floor(levelPage)
       const cells = []
@@ -87,7 +104,7 @@ function show(next: Screen): void {
         const i = page * 20 + k
         if (i >= LEVEL_COUNT) break
         const open = i <= save.unlocked
-        cells.push(`<button class="cell ${open ? (i === save.unlocked ? 'next' : '') : 'locked'}" ${open ? `data-level="${i}"` : 'disabled'} aria-label="${t('level', { n: i + 1 })}">${open ? i + 1 : icon('lock')}</button>`)
+        cells.push(`<button class="cell ${open ? (i === save.unlocked ? 'next' : '') : 'locked'}" ${open ? `data-level="${i}"` : 'disabled'} aria-label="${t('level', { n: i + 1 })}">${open ? `${i + 1}${save.stars[i] ? starRow(save.stars[i]!, 'mini') : ''}` : icon('lock')}</button>`)
       }
       render(`
         <div class="head"><button class="round" data-act="back" aria-label="${t('back')}">${icon('arrowLeft')}</button><h2>${t('levels')}</h2></div>
@@ -115,7 +132,7 @@ function show(next: Screen): void {
         </div>`)
       break
     case 'shop': {
-      const rows = ITEMS.map((it) => {
+      const gearRows = ITEMS.map((it) => {
         const price = nextPrice(save.gear, it)
         const pips = Array.from({ length: MAX_STEP }, (_, k) => `<i class="${k < save.gear[it] ? 'on' : ''}"></i>`).join('')
         const btn = price === null
@@ -123,9 +140,19 @@ function show(next: Screen): void {
           : `<button class="btn small buy" data-act="buy" data-item="${it}" ${save.coins < price ? 'disabled' : ''}>${icon('coins')} ${price}</button>`
         return `<div class="item"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${t(`item.${it}`)}</b><small>${t(`item.${it}.does`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
       }).join('')
+      const shirtRows = OUTFITS.map((o) => {
+        const owned = save.outfits.includes(o.id)
+        const btn = save.outfit === o.id
+          ? `<span class="maxed">${icon('check')} ${t('wearing')}</span>`
+          : owned
+            ? `<button class="btn small" data-act="wear" data-item="${o.id}">${icon('shirt')} ${t('wear')}</button>`
+            : `<button class="btn small buy" data-act="buyshirt" data-item="${o.id}" ${save.coins < o.price ? 'disabled' : ''}>${icon('coins')} ${o.price}</button>`
+        return `<div class="item"><span class="pic swatch" style="--shirt:${o.shirt};--pants:${o.pants}">${icon('shirt')}</span><div class="what"><b>${t(`item.shirt.${o.id}`)}</b></div>${btn}</div>`
+      }).join('')
       render(`
         <div class="head"><button class="round" data-act="back" aria-label="${t('back')}">${icon('arrowLeft')}</button><h2>${t('shop')}</h2><div class="wood purse">${icon('coins', 'gold')} ${save.coins}</div></div>
-        <div class="card shop">${rows}</div>`)
+        <div class="tabs"><button class="tab ${shopTab === 'gear' ? 'on' : ''}" data-act="tab" data-item="gear">${icon('axe')} ${t('tab.gear')}</button><button class="tab ${shopTab === 'shirts' ? 'on' : ''}" data-act="tab" data-item="shirts">${icon('shirt')} ${t('tab.shirts')}</button></div>
+        <div class="card shop">${shopTab === 'gear' ? gearRows : shirtRows}</div>`)
       break
     }
     case 'play':
@@ -158,6 +185,8 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
+          ${starRow(lastStars, 'big')}
+          <p class="tip">${t(`stars.${lastStars}`)}</p>
           <div class="gain">${icon('coins', 'gold')} +${run.coins * (doubled ? 2 : 1)} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
           ${platform.adsEnabled && run.coins > 0 && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double')}</button>` : ''}
           <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
@@ -253,7 +282,7 @@ function onAction(e: Event): void {
     case 'reset':
       if (!resetArmed) { resetArmed = true; show('settings'); break }
       resetArmed = false
-      save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.seenRotten = false; writeSave(save); show('settings'); break
+      save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.stars = []; save.outfits = ['red']; save.outfit = 'red'; world.wear(OUTFITS[0]!.shirt, OUTFITS[0]!.pants); save.seenRotten = false; writeSave(save); show('settings'); break
     case 'shop': shopBack = screen === 'won' ? 'won' : 'title'; show('shop'); break
     case 'buy': {
       const left = buy(save.gear, el.dataset.item as Item, save.coins)
@@ -265,6 +294,25 @@ function onAction(e: Event): void {
     case 'resume': show('play'); break
     case 'retry': void startLevel(levelIdx); break
     case 'revive': void secondChance(); break
+    case 'tab': shopTab = el.dataset.item === 'shirts' ? 'shirts' : 'gear'; show('shop'); break
+    case 'buyshirt': {
+      const o = outfitOf(el.dataset.item ?? '')
+      if (!save.outfits.includes(o.id) && save.coins >= o.price) { save.coins -= o.price; save.outfits.push(o.id); save.outfit = o.id; world.wear(o.shirt, o.pants); writeSave(save); sound.win() }
+      show('shop')
+      break
+    }
+    case 'wear': {
+      const o = outfitOf(el.dataset.item ?? '')
+      if (save.outfits.includes(o.id)) { save.outfit = o.id; world.wear(o.shirt, o.pants); writeSave(save) }
+      show('shop')
+      break
+    }
+    case 'gift': {
+      const g = dailyGift(save.dailyLast, save.dailyStreak, today())
+      if (g) { save.coins += g.coins; save.dailyLast = today(); save.dailyStreak = g.streak; writeSave(save); sound.win() }
+      show('title')
+      break
+    }
     case 'double': void doubleCoins(); break
     case 'next': void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)); break
     case 'menu': newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show('title'); break
@@ -354,6 +402,9 @@ function frame(now: number): void {
       writeSave(save)
       platform.happytime()
       doubled = false
+      lastStars = starsFor(run)
+      save.stars[levelIdx] = Math.max(save.stars[levelIdx] ?? 0, lastStars)
+      writeSave(save)
       show('won')
       if (bot) setTimeout(() => void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)), 600)
     } else if (run.dead) {
@@ -405,6 +456,7 @@ async function boot(): Promise<void> {
   sound.setForcedMute(platform.forcedMute())
   platform.onForcedMuteChange((m) => sound.setForcedMute(m))
   world = new World(canvas)
+  { const o = outfitOf(save.outfit); world.wear(o.shirt, o.pants) }
   await world.load()
   newRun(levelIdx)
   resize()
