@@ -26,4 +26,6 @@
   --radius: 18px;
   --press: 120ms;
   --enter: 220ms;
+  --cine-bar: #0d0a07;
+  --cine-in: 260ms;
 }

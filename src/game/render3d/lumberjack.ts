@@ -175,7 +175,7 @@ export async function loadLumberjack(): Promise<() => Man> {
     const idleA = act(clip('Idle'))
     const cheers = [act(clip('Victory_Cheer')), act(clip('happy_jump_m')), act(clip('victory'))]
     const deaths: Record<string, AnimationAction> = {
-      fall: act(clip('Fall1'), true), squash: act(clip('BeHit_FlyUp'), true), bees: act(clip('Wave_for_Help_1')),
+      fall: act(clip('Fall1'), true), squash: act(clip('BeHit_FlyUp'), true), cover: act(clip('Victory_Cheer'), true), bees: act(clip('Wave_for_Help_1')),
       stun: act(clip('Look_Around_Dumbfounded'), true), trip: act(clip('sliding_stumble'), true), zap: act(clip('Electrocuted_Fall'), true),
     }
     const all = [runLower, runUpper, fastLower, fastUpper, chopUp, spinUp, jump, slide, idleA, ...cheers, ...Object.values(deaths)]
@@ -236,10 +236,12 @@ export async function loadLumberjack(): Promise<() => Man> {
       land() { swingLeft = 0; sliding = slideOn = false; startRun(0.12) },
       die(why) {
         swingLeft = 0
-        const k = why === 'gap' || why === 'rot' ? 'fall' : why === 'tree' || why === 'spill' || why === 'swing' ? 'squash'
+        // the tree: arms up over his head (the cheer's raised fists, held), then the renderer flattens him
+        const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' ? 'squash'
           : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' || why === 'ironrun' ? 'stun' : 'trip'
         const a = deaths[k]!
-        a.reset(); a.timeScale = k === 'trip' ? 1.6 : k === 'stun' ? 1.3 : 1.2
+        a.reset(); a.timeScale = k === 'trip' ? 1.6 : k === 'stun' ? 1.3 : k === 'cover' ? 0.15 : 1.2
+        if (k === 'cover') a.time = 1.25
         only([a], 0.1)
       },
       bite() { biteT = 0.06 },

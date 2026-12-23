@@ -32,6 +32,8 @@ let run: Run
 let levelIdx = Math.min(save.unlocked, LEVEL_COUNT - 1)
 let screen: Screen = 'title'
 let deadFor = 0
+/** Seconds of the slow-motion death shot before the card. */
+const DEATH_SHOT = Number(params.get('cine') ?? 2.1)
 let acc = 0
 let queued: Act = 'none'
 let bot = params.has('bot')
@@ -73,6 +75,7 @@ function render(html: string, cls = 'veil'): void {
 }
 
 function show(next: Screen): void {
+  document.body.classList.remove('cine')
   screen = next
   hud.hidden = !(next === 'play' || next === 'dead')
   if (next === 'play') platform.gameplayStart()
@@ -290,7 +293,7 @@ function onAction(e: Event): void {
   if (adRunning) return
   const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
   // a tap anywhere on the death card (not on a button) is a retry, once the card has been up a moment
-  if (!el) { if (screen === 'dead' && deadFor > 1.3 && !(e.target as HTMLElement).closest('.card')) void startLevel(levelIdx); return }
+  if (!el) { if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && !(e.target as HTMLElement).closest('.card')) void startLevel(levelIdx); return }
   e.stopPropagation()
   sound.unlock()
   sound.click()
@@ -351,7 +354,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId)
   down = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false }
   if (adRunning) return
-  if (screen === 'dead' && deadFor > 1.3) void startLevel(levelIdx)
+  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4) void startLevel(levelIdx)
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!down || down.id !== e.pointerId || down.swiped || screen !== 'play') return
@@ -374,7 +377,7 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End'].includes(k) && !(e.target as HTMLElement).closest('button')) e.preventDefault()
   if (adRunning) return
   if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
-  if (screen === 'dead' && deadFor > 1.3 && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
+  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
   if (screen !== 'play') return
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
   else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
@@ -455,7 +458,9 @@ function frame(now: number): void {
       screen = 'dead'
       platform.gameplayStop()
       deadFor = 0
-      setTimeout(() => { if (screen === 'dead') show('dead') }, 900)
+      // a slow-motion close-up of what got him, with cinema bars, before the card
+      document.body.classList.add('cine')
+      setTimeout(() => { if (screen === 'dead') { document.body.classList.remove('cine'); show('dead') } }, DEATH_SHOT * 1000)
     }
     updateHud()
   } else if (screen === 'dead') {
@@ -464,7 +469,7 @@ function frame(now: number): void {
   }
   const menu = screen === 'title' || screen === 'levels' || screen === 'shop' || (screen === 'settings' && settingsBack === 'title')
   const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
-  world.render(run, frozen ? 0 : dt * (screen === 'dead' ? 0.5 : 1), deadFor, menu)
+  world.render(run, frozen ? 0 : dt * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
   run.events.length = 0
   requestAnimationFrame(frame)
 }

@@ -152,6 +152,10 @@ export class World {
   private cloudSeeds: { x: number; y: number; z: number; s: number }[] = []
   private birds: Mesh[] = []
   private punch = 0
+  /** Slowed time since the run ended, and the bees that come for him. */
+  private deathT = 0
+  private rotMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
+  private deathSwarm: InstancedMesh | null = null
   private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#c8231b', '#2f4a6b']
 
@@ -468,7 +472,8 @@ export class World {
       rotBoards.forEach((b, i) => rm.setMatrixAt(i, b))
       rm.receiveShadow = true
       this.level.add(rm)
-    }
+      this.rotMesh = { mesh: rm, mats: rotBoards }
+    } else this.rotMesh = null
 
     // solid spans between gaps, and what holds them up and keeps you on them
     const spans: [number, number][] = []
@@ -892,6 +897,16 @@ export class World {
     const t = run.t
     // react to new run events
     for (const e of run.events) {
+      if (e === 'plank' && this.rotMesh) {
+        // the rotten boards under him break away and fall
+        const { mesh, mats } = this.rotMesh
+        const p = new Vector3(), zero = new Matrix4().makeScale(0, 0, 0)
+        mats.forEach((mm, i) => {
+          p.setFromMatrixPosition(mm)
+          if (Math.abs(p.z - run.pz) < 1.9 && Math.abs(p.x - X(run.px)) < LANE_W * 0.75) { mesh.setMatrixAt(i, zero); this.burst(p.clone(), 5, this.mats.rot!, 0.6) }
+        })
+        mesh.instanceMatrix.needsUpdate = true
+      }
       if (e === 'swing') this.man.swing()
       if (e === 'jump') this.man.jump()
       if (e === 'land') this.man.land()
@@ -923,6 +938,44 @@ export class World {
     this.wasMenu = menu
     m.slide(bodyHeight(run) === LOW && !run.dead)
     m.update(dt)
+    // the end of a run, in slow motion: down into the drop, or the bees all over him
+    if (run.dead) {
+      this.deathT += dt
+      const d = this.deathT
+      if (run.dead === 'gap' || run.dead === 'rot') {
+        // down through the middle of the hole he went in by
+        const hole = run.obs.filter((s) => (s.ob.kind === 'gap' || s.ob.kind === 'rot') && s.ob.z < run.pz + 0.5).pop()
+        if (hole) m.root.position.z = Math.min(run.pz, hole.ob.z + hole.ob.len * 0.5)
+        m.root.position.y = Math.max(-40, (run.dead === 'rot' ? -0.35 : Math.min(run.py, -0.2)) - (run.dead === 'rot' ? 1.6 : 3.2) * d * d)
+      }
+      // the tree: a beat with his arms up, then flat as a pancake under the trunk
+      if (run.dead === 'tree') {
+        const k = Math.min(1, Math.max(0, (d - 0.12) / 0.08))
+        m.root.scale.set(1 + 0.35 * k, 1 - 0.72 * k, 1 + 0.35 * k)
+      }
+      if (run.dead === 'bees' || run.dead === 'hive') {
+        // he stays on the boards and swats; the bees buzz round his head and dart in to sting
+        m.root.position.set(Math.max(-(HALF - 0.6), Math.min(HALF - 0.6, m.root.position.x)), 0, m.root.position.z)
+        if (!this.deathSwarm) {
+          const bee = new SphereGeometry(0.05, 6, 4).scale(1, 0.8, 1.5)
+          this.deathSwarm = new InstancedMesh(bee, new MeshLambertMaterial({ color: '#f2b627', emissive: '#3a2a00' }), 34)
+          this.level.add(this.deathSwarm)
+        }
+        const hp = m.root.position, bm = new Matrix4(), bq = new Quaternion()
+        for (let i = 0; i < 34; i++) {
+          const a = this.time * (3 + (i % 5)) + i * 1.9, rad = 0.35 + 0.3 * Math.abs(Math.sin(this.time * 2.3 + i))
+          const y = 1.1 + 0.6 * Math.sin(this.time * 4.1 + i * 0.7)
+          bq.setFromAxisAngle(UP, -a)
+          bm.compose(new Vector3(hp.x + Math.cos(a) * rad, hp.y + y, hp.z + Math.sin(a) * rad), bq, new Vector3(1, 1, 1))
+          this.deathSwarm.setMatrixAt(i, bm)
+        }
+        this.deathSwarm.instanceMatrix.needsUpdate = true
+      }
+    } else if (this.deathT) {
+      this.deathT = 0
+      m.root.scale.set(1, 1, 1)
+      if (this.deathSwarm) { this.level.remove(this.deathSwarm); this.deathSwarm = null }
+    }
 
     // obstacles
     run.obs.forEach((s, i) => {
@@ -1087,9 +1140,24 @@ export class World {
     let target = new Vector3(X(run.px) * 0.45, Math.max(0, py) * 0.4 + up, run.pz - back)
     let look = new Vector3(X(run.px) * 0.5, 1 + Math.max(0, py) * 0.3, run.pz + 7)
     if (run.dead && deadFor > 0) {
-      const k = Math.min(1, deadFor / 0.8)
-      target = target.lerp(new Vector3(X(run.px) + 1.6, py + 2.2, run.pz - 3.2), k * 0.8)
-      look = look.lerp(new Vector3(X(run.px), py + 0.9, run.pz), k)
+      // a cut to a close-up that fits what got him, then a slow push in
+      const h = this.man.root.position
+      const d = this.deathT, push = 1 - Math.min(0.35, d * 0.25)
+      const why = run.dead
+      let off: Vector3, at: Vector3
+      if (why === 'bees' || why === 'hive') { off = new Vector3(1.4, 1.75, 2.7); at = new Vector3(0, 1.3, 0) }
+      else if (why === 'gap' || why === 'rot') {
+        // from the edge above, looking down after him as he drops away
+        // a gap: from beside the walkway, just at deck height, looking in under it as he drops away;
+        // a rotten plank: in front of him, low, as he sinks through the boards with his arms up
+        off = why === 'gap' ? new Vector3(3.7 - h.x, 0.15 - h.y, -0.8) : new Vector3(0.8, 1.5 - h.y, 3.3)
+        at = why === 'gap' ? new Vector3(0, 0.5, 0.15) : new Vector3(0, 0.9, 0)
+      } else if (why === 'tree' || why === 'spill' || why === 'swing') { off = new Vector3(2.4, 1.5, 1.8); at = new Vector3(0, 0.45, 0.2) }
+      else if (why === 'iron' || why === 'ironrun') { off = new Vector3(0.7, 1.55, 2.1); at = new Vector3(0, 1.3, 0) }
+      else { off = new Vector3(-1.5, 2.0, 2.5); at = new Vector3(0, 0.8, 0) }
+      target = h.clone().add(why === 'gap' || why === 'rot' ? off : off.multiplyScalar(push))
+      look = h.clone().add(at)
+      if (deadFor < 0.05) this.snap = true
     }
     if (menu) {
       // in front of him, a little below his face, swaying slowly; he stands in the upper half, above the buttons
