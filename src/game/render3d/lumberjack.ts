@@ -159,29 +159,37 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       mat.customProgramCacheKey = () => 'axe-basic'
       m.material = mat
     })
-    // the Golden and Legendary sets: the light Professional pieces in polished gold and in glowing ice-blue
-    const tint = (g: Group, color: string, metal: number, glow: string | null) => {
+    // axes: the handle stays wood and only the head changes. Golden: a gold head on dark walnut; Legendary: a black
+    // steel head whose edge glows blue, on a near-black handle
+    const axeLook = (g: Group, key: string, wood: string, metal: string, glow: string, glowWarm = false) => {
       g.traverse((o) => {
         const m = o as Mesh
         if (!m.isMesh) return
         const mat = (m.material as MeshStandardMaterial).clone()
-        // the texture's light and shade kept, its colours replaced by the set's own
-        const c = new Color(color)
         mat.onBeforeCompile = (sh) => {
-          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-            diffuseColor.rgb = vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}) * (0.35 + 2.2 * dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)));`)
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              float glowK = 0.0;
+              { vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2)); float l = dot(c, vec3(0.33));
+                if (c.r > 1.25 * c.b + 0.03 && c.r > 0.9 * c.g) { diffuseColor.rgb = ${wood} * (0.4 + 1.4 * l); ${glowWarm ? 'glowK = 1.0;' : ''} }
+                else { diffuseColor.rgb = ${metal} * (0.35 + 1.5 * l); ${glowWarm ? '' : 'glowK = smoothstep(0.55, 0.8, l);'} } }`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+              totalEmissiveRadiance += ${glow} * glowK;`)
         }
-        mat.customProgramCacheKey = () => `tint-${color}`
-        mat.metalness = metal
-        mat.roughness = Math.min(mat.roughness, 0.35)
-        if (glow) { mat.emissive.set(glow); mat.emissiveIntensity = 0.55 }
+        mat.customProgramCacheKey = () => `axe-${key}`
+        mat.metalness = 0.35
+        mat.roughness = 0.4
         m.material = mat
       })
       return g
     }
-    axes.push(tint(hang(bones.RightHand!, piece.axe_pro!, AXE), '#ffd86a', 0.2, '#6a4800'), tint(hang(bones.RightHand!, piece.axe_pro!, AXE), '#8feaff', 0.6, '#1aa7c9'))
+    axes.push(
+      axeLook(hang(bones.RightHand!, piece.axe_master!, AXE), 'gold', 'vec3(0.28, 0.14, 0.06)', 'vec3(1.0, 0.74, 0.22)', 'vec3(0.25, 0.16, 0.0)'),
+      axeLook(hang(bones.RightHand!, piece.axe_master!, AXE), 'legend', 'vec3(0.09, 0.07, 0.07)', 'vec3(0.2, 0.22, 0.27)', 'vec3(0.1, 0.75, 1.3)'),
+    )
     const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
-    helmets.push(tint(hang(bones.Head!, piece.helmet_pro!, HELMET), '#ffe08a', 0.2, '#6a4800'), tint(hang(bones.Head!, piece.helmet_pro!, HELMET), '#8feaff', 0.5, '#1aa7c9'))
+    // helmets from the Master one: Golden is a gold shell with a dark rim, Legendary a gunmetal shell with a rim that glows blue
+    helmets.push(axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hgold', 'vec3(0.3, 0.16, 0.07)', 'vec3(1.5, 1.08, 0.28)', 'vec3(0.0)'), axeLook(hang(bones.Head!, piece.helmet_master!, HELMET), 'hlegend', 'vec3(0.1, 0.6, 1.0)', 'vec3(0.2, 0.22, 0.27)', 'vec3(0.05, 0.45, 0.9)', true))
     let gearNow = { axe: 0, helmet: 0, boots: 0 }
 
     const fingers = ['Index', 'Middle', 'Ring'].flatMap((f) => [1, 2, 3].map((n) => bones[`RightHand${f}${n}`])).filter((b): b is Bone => !!b)
@@ -384,7 +392,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         axes.forEach((a, i) => { a.visible = i === gearNow.axe })
         helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })
         bootOn.value = gearNow.boots > 0 ? 1 : 0
-        bootU.value.set(['#38383c', '#38383c', '#3f7a2c', '#d9a21b', '#22b3cf'][gearNow.boots]!)
+        bootU.value.set(['#38383c', '#38383c', '#3f7a2c', '#c9921a', '#2b3140'][gearNow.boots]!)
       },
       wear(shirt, pants) { shirtU.value.set(shirt); pantsU.value.set(pants) },
       slide(on) { slideOn = on },
