@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { levels, LEVEL_COUNT } from './levels.ts'
 import { botAct, playLevel } from './bot.ts'
-import { revive, startRun, step, type Act, type Run } from './run.ts'
+import { NO_GEAR, revive, startRun, step, type Act, type Run } from './run.ts'
 
 const runUntil = (run: Run, pred: (r: Run) => boolean, act: (r: Run) => Act = () => 'none') => {
   for (let i = 0; i < 60 * 60 && !pred(run); i++) step(run, act(run))
@@ -63,7 +63,7 @@ test('the spilled log rolls into the free lane: jump it, or the helmet takes the
   const hop = startRun(lv)
   runUntil(hop, (r) => !!r.dead || r.won, (r) => (r.obs[0]!.triggered && 20 - r.pz < 1.8 && r.py === 0 ? 'jump' : 'right'))
   assert.equal(hop.won, true)
-  const helmet = startRun(lv, false, { axe: 0, helmet: 1, boots: 0 })
+  const helmet = startRun(lv, false, { ...NO_GEAR, helmet: 1 })
   runUntil(helmet, (r) => !!r.dead || r.won, () => 'right')
   assert.equal(helmet.won, true)
   assert.equal(helmet.shield, 0)
@@ -83,7 +83,7 @@ test('a greedy jump for the lure coin comes down in the gap', () => {
 })
 
 test('the bot also finishes every level with full gear', () => {
-  const failed = levels().map((l, i) => [i + 1, playLevel(l, { axe: 2, helmet: 0, boots: 2 }).dead] as const).filter(([, d]) => d)
+  const failed = levels().map((l, i) => [i + 1, playLevel(l, { axe: 4, helmet: 0, boots: 4, magnet: 3, luck: 3, wind: 1 }).dead] as const).filter(([, d]) => d)
   assert.deepEqual(failed, [])
 })
 

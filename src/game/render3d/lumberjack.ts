@@ -159,7 +159,29 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       mat.customProgramCacheKey = () => 'axe-basic'
       m.material = mat
     })
+    // the Golden and Legendary sets: the light Professional pieces in polished gold and in glowing ice-blue
+    const tint = (g: Group, color: string, metal: number, glow: string | null) => {
+      g.traverse((o) => {
+        const m = o as Mesh
+        if (!m.isMesh) return
+        const mat = (m.material as MeshStandardMaterial).clone()
+        // the texture's light and shade kept, its colours replaced by the set's own
+        const c = new Color(color)
+        mat.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+            diffuseColor.rgb = vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}) * (0.35 + 2.2 * dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)));`)
+        }
+        mat.customProgramCacheKey = () => `tint-${color}`
+        mat.metalness = metal
+        mat.roughness = Math.min(mat.roughness, 0.35)
+        if (glow) { mat.emissive.set(glow); mat.emissiveIntensity = 0.55 }
+        m.material = mat
+      })
+      return g
+    }
+    axes.push(tint(hang(bones.RightHand!, piece.axe_pro!, AXE), '#ffd86a', 0.2, '#6a4800'), tint(hang(bones.RightHand!, piece.axe_pro!, AXE), '#8feaff', 0.6, '#1aa7c9'))
     const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
+    helmets.push(tint(hang(bones.Head!, piece.helmet_pro!, HELMET), '#ffe08a', 0.2, '#6a4800'), tint(hang(bones.Head!, piece.helmet_pro!, HELMET), '#8feaff', 0.5, '#1aa7c9'))
     let gearNow = { axe: 0, helmet: 0, boots: 0 }
 
     const fingers = ['Index', 'Middle', 'Ring'].flatMap((f) => [1, 2, 3].map((n) => bones[`RightHand${f}${n}`])).filter((b): b is Bone => !!b)
@@ -229,11 +251,22 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     const mid1 = bones.RightHandMiddle1!, mid2 = bones.RightHandMiddle2!, thumb = bones.RightHandThumb2 ?? bones.RightHandThumb1!
     const fist = new Vector3(), tmp = new Vector3(), hQ = new Quaternion(), hM = new Matrix4(), hX = new Vector3(), hY = new Vector3(), hZ = new Vector3()
     // the handle runs along the curl axis of the fingers, through the middle of the fist, head on the thumb side
+    // measured once in the hand's own frame and then kept rigid: the run clip wiggles the fingers, and following them
+    // made the blade flicker in his fist
+    let gripDir: Vector3 | null = null, gripAt: Vector3 | null = null
     const handle = (out: Vector3) => {
-      mid1.getWorldQuaternion(hQ)
-      out.set(0, 0, 1).applyQuaternion(hQ).normalize()
-      fist.copy(at(hand)).lerp(at(mid2), FIST)
-      if (tmp.copy(at(thumb)).sub(fist).dot(out) < 0) out.negate()
+      hand.getWorldQuaternion(bQ)
+      if (!gripDir) {
+        mid1.getWorldQuaternion(hQ)
+        out.set(0, 0, 1).applyQuaternion(hQ).normalize()
+        fist.copy(at(hand)).lerp(at(mid2), FIST)
+        if (tmp.copy(at(thumb)).sub(fist).dot(out) < 0) out.negate()
+        gripDir = out.clone().applyQuaternion(bQ.clone().invert())
+        gripAt = hand.worldToLocal(fist.clone())
+      }
+      out.copy(gripDir).applyQuaternion(bQ)
+      fist.copy(gripAt!)
+      hand.localToWorld(fist)
       return out
     }
     const carry = (g: Group, k: number) => {
@@ -346,12 +379,12 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       bite() { biteT = 0.06 },
       idle() { swingLeft = 0; sliding = slideOn = false; idleA.reset(); only([idleA], 0.25) },
       dress(g) {
-        gearNow = { axe: MathUtils.clamp(g.axe, 0, 2), helmet: MathUtils.clamp(g.helmet, 0, 2), boots: MathUtils.clamp(g.boots, 0, 2) }
+        gearNow = { axe: MathUtils.clamp(g.axe, 0, 4), helmet: MathUtils.clamp(g.helmet, 0, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
         bonkT = -1
         axes.forEach((a, i) => { a.visible = i === gearNow.axe })
         helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })
         bootOn.value = gearNow.boots > 0 ? 1 : 0
-        bootU.value.set(gearNow.boots === 2 ? '#3f7a2c' : '#38383c')
+        bootU.value.set(['#38383c', '#38383c', '#3f7a2c', '#d9a21b', '#22b3cf'][gearNow.boots]!)
       },
       wear(shirt, pants) { shirtU.value.set(shirt); pantsU.value.set(pants) },
       slide(on) { slideOn = on },

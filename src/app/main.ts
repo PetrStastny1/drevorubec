@@ -3,10 +3,10 @@ import '../styles/main.css'
 import { levels, LEVEL_COUNT } from '../game/logic/levels.ts'
 import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
 import { botAct } from '../game/logic/bot.ts'
-import { revive } from '../game/logic/run.ts'
+import { NO_GEAR, revive } from '../game/logic/run.ts'
 import { themeFor } from '../game/render3d/themes.ts'
 import { dailyGift, OUTFITS, starsFor } from '../game/logic/rewards.ts'
-import { buy, ITEMS, MAX_STEP, nextPrice, type Item } from '../game/logic/shop.ts'
+import { buy, ITEMS, maxStep, nextPrice, opensAt, type Item } from '../game/logic/shop.ts'
 import { World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
 import { loadSave, writeSave } from '../game/storage/save.ts'
@@ -83,7 +83,9 @@ const keyboard = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine
 const adHooks = { started: () => { adRunning = true; sound.setForcedMute(true) }, ended: () => sound.setForcedMute(platform.forcedMute()) }
 /** The run's coins are added to the save once, when it ends. */
 let banked = false
-const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints' } as const satisfies Record<Item, string>
+const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints', magnet: 'magnet', luck: 'clover', wind: 'heartPulse' } as const satisfies Record<Item, string>
+/** Items that come in the named sets (Professional … Legendary); the rest are named by step. */
+const SETS: Item[] = ['axe', 'helmet', 'boots']
 
 function newRun(i: number): void {
   levelIdx = i
@@ -168,18 +170,22 @@ function show(next: Screen): void {
     case 'shop': {
       const gearRows = ITEMS.map((it) => {
         const price = nextPrice(save.gear, it)
-        const pips = Array.from({ length: MAX_STEP }, (_, k) => `<i class="${k < save.gear[it] ? 'on' : ''}"></i>`).join('')
+        const pips = Array.from({ length: maxStep(it) }, (_, k) => `<i class="${k < save.gear[it] ? 'on' : ''}"></i>`).join('')
+        const lockedTo = opensAt(save.gear, it, save.unlocked + 1)
         const btn = price === null
           ? `<span class="maxed">${icon('check')} ${t('maxed')}</span>`
+          : lockedTo !== null ? `<span class="maxed locked">${icon('lock')} ${t('level', { n: lockedTo })}</span>`
           : `<button class="btn small buy" data-act="buy" data-item="${it}" ${save.coins < price ? 'disabled' : ''}>${icon('coins')} ${price}</button>`
         const step = save.gear[it]
         const shown = price === null ? step : step + 1
-        return `<div class="item set${shown}"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${t(`item.${it}`)} · ${t(`set.${shown}`)}</b><small>${t(`item.${it}.${shown}`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
+        const name = SETS.includes(it) ? `${t(`item.${it}`)} · ${t(`set.${shown}`)}` : maxStep(it) > 1 ? `${t(`item.${it}`)} ${shown}` : t(`item.${it}`)
+        return `<div class="item ${SETS.includes(it) ? `set${shown}` : 'extra'}"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${name}</b><small>${t(`item.${it}.${shown}`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
       }).join('')
       const shirtRows = OUTFITS.map((o) => {
         const owned = save.outfits.includes(o.id)
         const btn = save.outfit === o.id
           ? `<span class="maxed">${icon('check')} ${t('wearing')}</span>`
+          : !owned && o.opens && save.unlocked + 1 < o.opens ? `<span class="maxed locked">${icon('lock')} ${t('level', { n: o.opens })}</span>`
           : owned
             ? `<button class="btn small" data-act="wear" data-item="${o.id}">${icon('shirt')} ${t('wear')}</button>`
             : `<button class="btn small buy" data-act="buyshirt" data-item="${o.id}" ${save.coins < o.price ? 'disabled' : ''}>${icon('coins')} ${o.price}</button>`
@@ -211,7 +217,7 @@ function show(next: Screen): void {
           <h2>${t(`die.${run.dead}`)}</h2>
           <p class="tip">${t(`${keyboard ? 'tipkey' : 'tip'}.${run.dead}`)}</p>
           ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
-          ${platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
+          ${!run.revived && save.gear.wind > 0 ? `<button class="btn shopbtn" data-act="wind">${icon('heartPulse')} ${t('wind')}</button>` : platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
           <p>${t(keyboard ? 'keyRetry' : 'tapRetry')}</p>
           <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
@@ -286,11 +292,13 @@ async function startLevel(i: number): Promise<void> {
 }
 
 /** Rewarded ad: a second chance where the run ended. */
-async function secondChance(): Promise<void> {
+async function secondChance(free = false): Promise<void> {
   if (adRunning || !run.dead || run.revived) return
-  adRunning = true
-  let watched = false
-  try { watched = await platform.rewarded(adHooks) } finally { adRunning = false }
+  let watched = free && save.gear.wind > 0
+  if (!watched) {
+    adRunning = true
+    try { watched = await platform.rewarded(adHooks) } finally { adRunning = false }
+  }
   if (!watched || !revive(run)) { show('dead'); return }
   queued = 'none'
   acc = 0
@@ -337,10 +345,10 @@ function onAction(e: Event): void {
     case 'reset':
       if (!resetArmed) { resetArmed = true; show('settings'); break }
       resetArmed = false
-      save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.stars = []; save.outfits = ['red']; save.outfit = 'red'; world.wear(OUTFITS[0]!.shirt, OUTFITS[0]!.pants); save.seenRotten = false; writeSave(save); show('settings'); break
+      save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { ...NO_GEAR }; save.stars = []; save.outfits = ['red']; save.outfit = 'red'; world.wear(OUTFITS[0]!.shirt, OUTFITS[0]!.pants); save.seenRotten = false; writeSave(save); show('settings'); break
     case 'shop': shopBack = screen === 'won' ? 'won' : 'title'; show('shop'); break
     case 'buy': {
-      const left = buy(save.gear, el.dataset.item as Item, save.coins)
+      const left = buy(save.gear, el.dataset.item as Item, save.coins, save.unlocked + 1)
       if (left !== null) { save.coins = left; writeSave(save); sound.win() }
       show('shop')
       break
@@ -349,10 +357,11 @@ function onAction(e: Event): void {
     case 'resume': show('play'); break
     case 'retry': void startLevel(levelIdx); break
     case 'revive': void secondChance(); break
+    case 'wind': void secondChance(true); break
     case 'tab': shopTab = el.dataset.item === 'shirts' ? 'shirts' : 'gear'; show('shop'); break
     case 'buyshirt': {
       const o = outfitOf(el.dataset.item ?? '')
-      if (!save.outfits.includes(o.id) && save.coins >= o.price) { save.coins -= o.price; save.outfits.push(o.id); save.outfit = o.id; world.wear(o.shirt, o.pants); writeSave(save); sound.win() }
+      if (!save.outfits.includes(o.id) && save.coins >= o.price && !(o.opens && save.unlocked + 1 < o.opens)) { save.coins -= o.price; save.outfits.push(o.id); save.outfit = o.id; world.wear(o.shirt, o.pants); writeSave(save); sound.win() }
       show('shop')
       break
     }

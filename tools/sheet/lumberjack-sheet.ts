@@ -4,7 +4,7 @@ import { Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, SRG
 import { loadLumberjack } from '../../src/game/render3d/lumberjack.ts'
 const q = new URLSearchParams(location.search)
 const pose = q.get('pose') ?? 'idle', T = Number(q.get('t') ?? 0.6)
-const views = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]
+const views = (q.get('sets') ?? '0,1,2').split(',').map(Number).flatMap((g) => [[g, 0]]).concat((q.get('sets') ?? '0,1,2').split(',').map(Number).map((g) => [g, 1]))
 const W = 256, H = 400
 const r = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
 r.setSize(W * views.length, H); r.outputColorSpace = SRGBColorSpace; r.setScissorTest(true)

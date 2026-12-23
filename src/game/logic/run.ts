@@ -27,8 +27,9 @@ export const BRANCH_LOW = 1.15, BRANCH_HIGH = 2.5, DROP_TIME = 0.22
 export const SWING_PIVOT = 4.6, SWING_ROPE = 3.9, SWING_AMP = 1.05, SWING_PERIOD = 3
 
 /** Bought gear, 0..2 each (none, Professional, Master): the axe reaches further, the helmet takes knocks, the boots jump and side-step better. */
-export interface Gear { axe: number; helmet: number; boots: number }
-export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0 }
+/** Steps bought: axe, helmet, boots 0–4; magnet (coins from further aside) and luck (extra coins per log) 0–3; wind (a free second chance per level) 0–1. */
+export interface Gear { axe: number; helmet: number; boots: number; magnet: number; luck: number; wind: number }
+export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0, magnet: 0, luck: 0, wind: 0 }
 
 export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
 export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun'
@@ -149,7 +150,7 @@ export function dropUnder(s: ObState, t: number): number {
   return BRANCH_HIGH + (BRANCH_LOW - BRANCH_HIGH) * k * k
 }
 
-export const jumpV = (run: Run) => JUMP_V + 0.5 * run.gear.boots
+export const jumpV = (run: Run) => JUMP_V + 0.45 * run.gear.boots
 
 function jump(run: Run): void {
   run.vy = jumpV(run)
@@ -205,7 +206,9 @@ function pickCoins(run: Run): void {
   for (let i = 0; i < cs.length; i++) {
     const c = cs[i]!
     if (run.taken[i] || Math.abs(c.z - run.pz) > 0.7) continue
-    if (Math.abs(c.lane * LANE_W - run.px) < 0.85 && Math.abs(run.py + BODY - c.y) < 0.8) {
+    // the magnet draws coins in from further aside (a whole lane at its top step) and from a little higher
+    const pull = [0, 0.55, 1.1, 1.9][run.gear.magnet] ?? 0
+    if (Math.abs(c.lane * LANE_W - run.px) < 0.85 + pull && Math.abs(run.py + BODY - c.y) < 0.8 + pull * 0.4) {
       run.taken[i] = true
       run.coins++
       run.picked++
@@ -234,7 +237,7 @@ function move(run: Run, dt: number): void {
   const speed = run.pz >= run.stopAtZ - 0.01 ? 0 : run.level.speed
   run.pz = Math.min(run.pz + speed * dt, Math.max(run.stopAtZ, run.pz))
   const targetX = run.veering ? -4.8 : run.lane * LANE_W
-  const maxDx = (run.veering ? 6 : 14 + 4.5 * run.gear.boots) * dt
+  const maxDx = (run.veering ? 6 : 14 + 3.8 * run.gear.boots) * dt
   run.px += clamp(targetX - run.px, -maxDx, maxDx)
   const wasAir = run.py > 0.001
   run.vy -= GRAVITY * dt
@@ -284,7 +287,7 @@ function tryChop(run: Run): boolean {
     const o = s.ob
     const dz = o.z - run.pz
     let reachable = false
-    const reach = REACH + 0.65 * run.gear.axe
+    const reach = REACH + 0.5 * run.gear.axe
     if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive') reachable = dz > 0.2 && dz < reach
     if (o.kind === 'bait') reachable = dz > 0.2 && dz < reach + 0.5 && Math.abs(baitX(o) - run.px) < 2
     if (reachable && dz < bestDz) { best = s; bestDz = dz }
@@ -299,7 +302,8 @@ function tryChop(run: Run): boolean {
       // every log chopped pays, and chops in a row pay more (2, 3, 4, 5 coins)
       run.chopStreak++
       run.lastChop = Math.min(5, 1 + run.chopStreak)
-      run.coins += run.lastChop
+      // the lucky coin: one more for every log at each step
+      run.coins += run.lastChop + run.gear.luck
       run.events.push('chop', 'chopcoin')
       if (run.hint === 'chop') run.hint = null
       break

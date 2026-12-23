@@ -1,5 +1,6 @@
 // Versioned save in localStorage.
-import type { Gear } from '../logic/run.ts'
+import { NO_GEAR, type Gear } from '../logic/run.ts'
+import { ITEMS, maxStep, type Item } from '../logic/shop.ts'
 
 export interface Save {
   v: 1; unlocked: number; wood: number; coins: number; gear: Gear; sound: boolean; seenRotten: boolean
@@ -11,9 +12,9 @@ export interface Save {
   dailyLast: string | null; dailyStreak: number
 }
 const KEY = 'drevorubec.save.v1'
-const fresh = (): Save => ({ v: 1, unlocked: 0, wood: 0, coins: 0, gear: { axe: 0, helmet: 0, boots: 0 }, sound: true, seenRotten: false,
+const fresh = (): Save => ({ v: 1, unlocked: 0, wood: 0, coins: 0, gear: { ...NO_GEAR }, sound: true, seenRotten: false,
   stars: [], outfits: ['red'], outfit: 'red', dailyLast: null, dailyStreak: 0 })
-const step = (n: unknown) => Math.max(0, Math.min(2, Number(n) | 0))
+const step = (n: unknown, item: Item) => Math.max(0, Math.min(maxStep(item), Number(n) | 0))
 
 export function loadSave(): Save {
   try {
@@ -21,7 +22,7 @@ export function loadSave(): Save {
     if (!raw || raw.v !== 1) return fresh()
     const g = raw.gear ?? {}
     return { ...fresh(), ...raw, unlocked: Math.max(0, Math.min(99, raw.unlocked | 0)), wood: Math.max(0, raw.wood | 0), coins: Math.max(0, raw.coins | 0),
-      gear: { axe: step(g.axe), helmet: step(g.helmet), boots: step(g.boots) },
+      gear: Object.fromEntries(ITEMS.map((it) => [it, step(g[it], it)])) as unknown as Gear,
       stars: Array.isArray(raw.stars) ? raw.stars.slice(0, 100).map((n: unknown) => Math.max(0, Math.min(3, Number(n) | 0))) : [],
       outfits: Array.isArray(raw.outfits) ? [...new Set(['red', ...raw.outfits.filter((x: unknown) => typeof x === 'string')])] : ['red'],
       outfit: typeof raw.outfit === 'string' ? raw.outfit : 'red',
