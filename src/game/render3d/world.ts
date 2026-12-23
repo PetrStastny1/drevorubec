@@ -849,7 +849,7 @@ export class World {
         pivot.position.set(X(s.baseX), 0, s.baseZ - o.z)
         ;(pivot.userData.stand as Object3D).position.set(X(s.baseX), -20, s.baseZ - o.z)
         const k = treeFall(run, s)
-        const wob = !s.landed && (t - s.t0) < (o.warn ? 0.6 : 0) ? Math.sin(t * 60) * 0.06 : 0
+        const wob = !s.landed && (t - s.t0) < (o.warn ? 0.6 : 0) ? Math.sin(t * 60) * 0.1 : 0
         const yaw = Math.atan2(X(s.tipX) - X(s.baseX), s.tipZ - s.baseZ)
         pivot.rotation.set(0, 0, 0)
         pivot.rotateY(yaw)

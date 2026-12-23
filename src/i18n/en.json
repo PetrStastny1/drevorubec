@@ -130,5 +130,8 @@
   "tipkey.rot": "The cracked greenish plank is rotten: go round it.",
   "tipkey.tree": "When the tree creaks, dodge with an arrow.",
   "tipkey.bees": "The honey is bait: keep to another lane.",
-  "tipkey.swing": "Watch the log and run past when it's on the other side."
+  "tipkey.swing": "Watch the log and run past when it's on the other side.",
+  "die.ironrun": "You ran into the iron log",
+  "tip.ironrun": "Jump the dark iron log: swipe up.",
+  "tipkey.ironrun": "Jump the dark iron log: up arrow."
 }

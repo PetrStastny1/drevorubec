@@ -30,7 +30,7 @@ export interface Gear { axe: number; helmet: number; boots: number }
 export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0 }
 
 export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
-export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing'
+export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun'
 export type Hint = 'chop' | 'jump' | 'dodge' | 'slide' | 'hive'
 
 export interface ObState {
@@ -318,7 +318,7 @@ function hazards(run: Run): void {
       case 'log':
       case 'iron':
         if (!s.done && run.pz > o.z - 0.55 && run.pz < o.z + 0.5 && run.py < 0.62) {
-          if (o.kind === 'iron') return die(run, 'iron')
+          if (o.kind === 'iron') return die(run, 'ironrun')
           hit(run, 'log', s)
           if (run.dead) return
         }

@@ -156,7 +156,7 @@ export function generate(i: number): Level {
       case 'pile': level.obs.push(pile(z, 7 & ~free)); break
       case 'rot': level.obs.push(rot(z, lane)); break
       case 'bait': level.obs.push(bait(z, lane)); break
-      case 'tree': level.obs.push(tree(z + 6, r() < 0.6)); treeDone = true; z += 12; break
+      case 'tree': r(); level.obs.push(tree(z + 6, true)); treeDone = true; z += 12; break
       case 'hive': level.obs.push(hive(z + 2)); hiveDone = true; z += 10; break
       case 'spill': level.obs.push(spill(z + 4, 7 & ~free)); z += 6; break
       case 'branch': level.obs.push(branch(z, i + 1 === FIRST.branch && !level.obs.some((o) => o.kind === 'branch'))); break

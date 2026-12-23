@@ -130,5 +130,8 @@
   "tipkey.rot": "Prasklé zelenavé prkno je shnilé: obejdi ho.",
   "tipkey.tree": "Když strom zavrže, uhni šipkou do strany.",
   "tipkey.bees": "Med je návnada: drž se jiného pruhu.",
-  "tipkey.swing": "Sleduj kmen a proběhni, když je na druhé straně."
+  "tipkey.swing": "Sleduj kmen a proběhni, když je na druhé straně.",
+  "die.ironrun": "Narazil jsi do železného kmene",
+  "tip.ironrun": "Tmavý železný kmen přeskoč: přejeď nahoru.",
+  "tipkey.ironrun": "Tmavý železný kmen přeskoč: šipka nahoru."
 }

@@ -188,7 +188,7 @@ function show(next: Screen): void {
           <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
           ${starRow(lastStars, 'big')}
           <p class="tip">${t(`stars.${lastStars}`)}</p>
-          <div class="gain">${icon('coins', 'gold')} +${run.coins + (doubled ? bonusCoins() : 0)} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          <div class="gain">${icon('coins', 'gold')} +${run.coins + (doubled ? bonusCoins() : 0)}</div>
           ${platform.adsEnabled && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double', { n: bonusCoins() })}</button>` : ''}
           <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
           ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
@@ -269,7 +269,7 @@ function onAction(e: Event): void {
   if (adRunning) return
   const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
   // a tap anywhere on the death card (not on a button) is a retry, once the card has been up a moment
-  if (!el) { if (screen === 'dead' && deadFor > 1.3) void startLevel(levelIdx); return }
+  if (!el) { if (screen === 'dead' && deadFor > 1.3 && !(e.target as HTMLElement).closest('.card')) void startLevel(levelIdx); return }
   e.stopPropagation()
   sound.unlock()
   sound.click()
@@ -351,8 +351,8 @@ window.addEventListener('keydown', (e) => {
   sound.unlock()
   const k = e.key
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End'].includes(k) && !(e.target as HTMLElement).closest('button')) e.preventDefault()
-  if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
   if (adRunning) return
+  if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
   if (screen === 'dead' && deadFor > 1.3 && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
   if (screen !== 'play') return
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
