@@ -11,8 +11,9 @@ export function botAct(run: Run): Act {
     // jump in the middle of the safe window, as a player who has learnt it would, not at the last moment
     if (o.kind === 'iron' && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
     // a gap now drops you if you run onto it, at any speed: jump a little before the edge, as a player would
-    if (o.kind === 'gap' && dz > -0.1 && dz < Math.max(1.0, Math.min(0.25 * run.level.speed, 0.6 * run.level.speed - o.len)) && run.py <= 0.001) return 'jump'
-    if (o.kind === 'spill' && s.triggered && dz > 1.7 && dz < 0.36 * run.level.speed + 0.6 && run.py <= 0.001) return 'jump'
+    if (o.kind === 'gap' && dz > -0.1 && dz < Math.max(1.0, Math.min(0.3 * run.level.speed, 0.62 * run.level.speed - o.len + 0.3)) && run.py <= 0.001) return 'jump'
+    // the spilled log: jump so the top of the arc passes over it, a touch early for a player's lag
+    if (o.kind === 'spill' && s.triggered && dz > 0.3 * run.level.speed && dz < 0.42 * run.level.speed + 0.1 && run.py <= 0.001) return 'jump'
     if ((o.kind === 'branch' || o.kind === 'drop') && !s.done && dz > 0 && dz < run.level.speed * 0.28 && run.t > run.slideUntil - 0.2) return 'slide'
     if (o.kind === 'hive' && !s.done && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
   }

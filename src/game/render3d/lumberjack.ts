@@ -22,7 +22,7 @@ const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
 // share of the walkway's speed the feet keep up with (1: no sliding at all)
-const STRIDE = fit('stride', [0.65])[0]!
+const STRIDE = fit('stride', [0.8])[0]!
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -249,7 +249,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
     const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
-    const startRun = (fade: number) => { fast = speedNow > 8.5; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
+    const startRun = (fade: number) => { fast = speedNow > 6; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
