@@ -1,6 +1,5 @@
 {
-  "title": "Dřevorubec",
-  "subtitle": "Stezka korunami stromů",
+  "title": "Timber Trap",
   "play": "Hrát",
   "level": "Úroveň {n}",
   "levels": "Úrovně",
@@ -64,5 +63,9 @@
   "item.helmet.does": "Vydrží ránu kmenem nebo stromem",
   "item.boots": "Boty",
   "item.boots.does": "Vyšší skok a rychlejší úhyb",
-  "die.spill": "Poleno se skutálelo přímo pod nohy"
+  "die.spill": "Poleno se skutálelo přímo pod nohy",
+  "hint.slide": "Přejeď dolů a podklouzni",
+  "help.slide": "Přejetí dolů: podklouzni",
+  "die.branch": "Větev tě smetla",
+  "die.swing": "Houpající se kmen tě shodil"
 }

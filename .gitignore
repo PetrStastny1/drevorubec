@@ -34,3 +34,4 @@ dist-ssr
 .worktrees/
 .env
 submission/
+public/fbx/

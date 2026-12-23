@@ -9,19 +9,27 @@ export const JUMP_V = 9.6
 const REACH = 3
 const CHOP_BUFFER = 0.22
 export const HIVE_CYCLE = 2.6
+/** Length of the falling tree from its foot to the top of its crown. */
+export const TREE_LEN = 10.4
 /** Spill: how far ahead the log starts to roll, in seconds of running, and how long it rolls. */
 export const SPILL_LEAD = 0.85
 export const SPILL_ROLL = 0.35
 /** Body centre above the feet, for picking up coins. */
 const BODY = 0.9
+/** Height of the body standing and sliding; a slide lasts this long. */
+export const TALL = 1.8, LOW = 0.85, SLIDE_TIME = 0.6
+/** Low branch: its underside, and where a dropping branch hangs before it falls. */
+export const BRANCH_LOW = 1.15, BRANCH_HIGH = 2.5, DROP_TIME = 0.22
+/** Swinging log: pivot height, rope length, swing amplitude (rad) and period (s). */
+export const SWING_PIVOT = 4.6, SWING_ROPE = 3.9, SWING_AMP = 1.05, SWING_PERIOD = 3
 
 /** Bought upgrades, 0..3 each: the axe reaches further, the helmet takes knocks, the boots jump and side-step better. */
 export interface Gear { axe: number; helmet: number; boots: number }
 export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0 }
 
-export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right'
-export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill'
-export type Hint = 'chop' | 'jump' | 'dodge'
+export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
+export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing'
+export type Hint = 'chop' | 'jump' | 'dodge' | 'slide'
 
 export interface ObState {
   ob: Ob
@@ -39,7 +47,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop'
 
 export interface Run {
   level: Level
@@ -63,11 +71,14 @@ export interface Run {
   coins: number
   /** Which of the level's coins are taken. */
   taken: boolean[]
-  /** Knocks the helmet can still take this run; no further harm until this time after one. */
+  /** Knocks the helmet can still take this run. */
   shield: number
-  safeUntil: number
   /** A jump asked for during the jump hint, made at the gap's edge. */
   jumpArmed: boolean
+  /** Sliding under something until this time. */
+  slideUntil: number
+  /** A slide asked for during the slide hint, made just before the branch. */
+  slideArmed: boolean
   obs: ObState[]
   hint: Hint | null
   /** Rotten planks look different once one has given way under you. */
@@ -84,7 +95,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
-    dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, safeUntil: -1, jumpArmed: false,
+    dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
   }
@@ -94,7 +105,23 @@ export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR)
 export const hivePhase = (run: Run) => (run.t % HIVE_CYCLE) / HIVE_CYCLE
 export const swarmHome = (run: Run) => hivePhase(run) < 0.5
 
-const jumpV = (run: Run) => JUMP_V + 0.35 * run.gear.boots
+/** Height of the body right now. */
+export const bodyHeight = (run: Run) => (run.t < run.slideUntil && run.py <= 0.001 ? LOW : TALL)
+
+/** Swinging log: where its middle is, sideways and up. */
+export function swingPos(o: Ob, t: number): { x: number; y: number } {
+  const a = SWING_AMP * Math.sin((t / SWING_PERIOD) * Math.PI * 2 + o.phase)
+  return { x: SWING_ROPE * Math.sin(a), y: SWING_PIVOT - SWING_ROPE * Math.cos(a) }
+}
+
+/** Dropping branch: its underside now. */
+export function dropUnder(s: ObState, t: number): number {
+  if (!s.triggered) return BRANCH_HIGH
+  const k = Math.min(1, (t - s.t0) / DROP_TIME)
+  return BRANCH_HIGH + (BRANCH_LOW - BRANCH_HIGH) * k * k
+}
+
+export const jumpV = (run: Run) => JUMP_V + 0.35 * run.gear.boots
 
 function jump(run: Run): void {
   run.vy = jumpV(run)
@@ -108,7 +135,21 @@ export function step(run: Run, act: Act): void {
   if (act === 'jump' && run.hint === 'jump') {
     run.hint = null
     run.jumpArmed = true
-  } else if (act === 'jump' && run.py <= 0.001 && !run.veering) jump(run)
+  } else if (act === 'jump' && run.py <= 0.001 && !run.veering) { run.slideUntil = -1; jump(run) }
+  if (act === 'slide' && run.hint === 'slide') {
+    run.hint = null
+    run.slideArmed = true
+  } else if (act === 'slide' && !run.veering) {
+    run.slideUntil = run.t + SLIDE_TIME
+    // from the air, come straight down into the slide
+    if (run.py > 0.001) run.vy = Math.min(run.vy, -14)
+    run.events.push('slide')
+  }
+  if (run.slideArmed && run.obs.some((s) => s.ob.kind === 'branch' && s.ob.z - run.pz < run.level.speed * 0.3 && s.ob.z - run.pz > 0)) {
+    run.slideArmed = false
+    run.slideUntil = run.t + SLIDE_TIME
+    run.events.push('slide')
+  }
   if (run.jumpArmed && run.py <= 0.001) {
     const gap = run.obs.find((s) => s.ob.kind === 'gap' && s.ob.z - run.pz < 0.7 && s.ob.z - run.pz > -0.2)
     if (gap) { run.jumpArmed = false; jump(run) }
@@ -143,12 +184,15 @@ function pickCoins(run: Run): void {
 }
 
 /** A knock that kills, unless the helmet takes it. */
-function hit(run: Run, why: Death): void {
-  if (run.t < run.safeUntil) return
+function hit(run: Run, why: Death, s: ObState): void {
+  if (s.done) return
   if (run.shield > 0) {
+    // the helmet takes it and the obstacle breaks, so nothing is ever run through
     run.shield--
-    run.safeUntil = run.t + 0.8
+    s.done = true
+    s.t0 = run.t
     run.events.push('bonk')
+    if (why === 'log') run.events.push('chop')
     return
   }
   die(run, why)
@@ -269,17 +313,17 @@ function hazards(run: Run): void {
       case 'iron':
         if (!s.done && run.pz > o.z - 0.55 && run.pz < o.z + 0.5 && run.py < 0.62) {
           if (o.kind === 'iron') return die(run, 'iron')
-          hit(run, 'log')
+          hit(run, 'log', s)
           if (run.dead) return
         }
         break
       case 'pile':
         if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 1.1)
-          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile'); if (run.dead) return }
+          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile', s); if (run.dead) return }
         break
       case 'spill': {
         if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 1.1)
-          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile'); if (run.dead) return }
+          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile', s); if (run.dead) return }
         if (!s.triggered && o.z - run.pz < run.level.speed * SPILL_LEAD) {
           s.triggered = true
           s.t0 = run.t
@@ -288,7 +332,25 @@ function hazards(run: Run): void {
         // the rolled log lies across the free lane once it has rolled most of the way
         if (s.triggered && run.t - s.t0 > SPILL_ROLL * 0.6 && run.pz > o.z - 0.75 && run.pz < o.z + 0.75 && run.py < 0.62) {
           const free = 7 & ~o.lanes
-          for (let l = -1; l <= 1; l++) if (free & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'spill'); if (run.dead) return }
+          for (let l = -1; l <= 1; l++) if (free & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'spill', s); if (run.dead) return }
+        }
+        break
+      }
+      case 'branch':
+      case 'drop': {
+        if (o.kind === 'drop' && !s.triggered && o.z - run.pz < run.level.speed * 0.6) {
+          s.triggered = true
+          s.t0 = run.t
+          run.events.push('drop')
+        }
+        const under = o.kind === 'drop' ? dropUnder(s, run.t) : BRANCH_LOW
+        if (Math.abs(run.pz - o.z) < 0.45 && run.py + bodyHeight(run) > under) { hit(run, 'branch', s); if (run.dead) return }
+        break
+      }
+      case 'swing': {
+        if (Math.abs(run.pz - o.z) < 0.6) {
+          const p = swingPos(o, run.t)
+          if (Math.abs(run.px - p.x) < 0.95 && run.py < p.y + 0.32 && run.py + bodyHeight(run) > p.y - 0.32) { hit(run, 'swing', s); if (run.dead) return }
         }
         break
       }
@@ -303,15 +365,16 @@ function hazards(run: Run): void {
           // aim at where the player will be when it lands: it falls on them, not in front of them
           const hitZ = run.pz + run.level.speed * ((o.warn ? 0.6 : 0) + 0.55)
           s.baseZ = hitZ + 8.5
-          s.tipX = target * LANE_W
-          s.tipZ = hitZ - 0.6
+          // the tree is TREE_LEN long, so its top reaches a little past the aim point, as drawn
+          const ax = target * LANE_W - s.baseX, az = hitZ - 0.6 - s.baseZ, d = Math.hypot(ax, az)
+          s.tipX = s.baseX + (ax / d) * TREE_LEN
+          s.tipZ = s.baseZ + (az / d) * TREE_LEN
           run.events.push('tree')
         }
         if (s.triggered && treeFall(run, s) >= 1) s.landed = true
         if (s.landed && !s.done && run.py < 1 && segDist(run.px, run.pz, s.baseX, s.baseZ, s.tipX, s.tipZ) < 0.75) {
-          hit(run, 'tree')
+          hit(run, 'tree', s)
           if (run.dead) return
-          s.done = true
         }
         break
       }
@@ -336,9 +399,9 @@ function tutorial(run: Run): void {
     // shown about a second ahead, while the run keeps its pace
     if (dz <= 0.5 || dz >= run.level.speed * 1.1) continue
     s.triggered = true
-    const need = o.kind === 'log' || o.kind === 'gap' || (o.kind === 'pile' && (o.lanes & laneBit(run.lane)) !== 0)
+    const need = o.kind === 'log' || o.kind === 'gap' || o.kind === 'branch' || (o.kind === 'pile' && (o.lanes & laneBit(run.lane)) !== 0)
     if (!need) continue
-    run.hint = o.kind === 'log' ? 'chop' : o.kind === 'gap' ? 'jump' : 'dodge'
+    run.hint = o.kind === 'log' ? 'chop' : o.kind === 'gap' ? 'jump' : o.kind === 'branch' ? 'slide' : 'dodge'
     return
   }
 }

@@ -1,6 +1,5 @@
 {
-  "title": "Timber Trail",
-  "subtitle": "A treetop walkway",
+  "title": "Timber Trap",
   "play": "Play",
   "level": "Level {n}",
   "levels": "Levels",
@@ -64,5 +63,9 @@
   "item.helmet.does": "Takes a knock from a log or a tree",
   "item.boots": "Boots",
   "item.boots.does": "Higher jump, quicker dodge",
-  "die.spill": "A log rolled right under your feet"
+  "die.spill": "A log rolled right under your feet",
+  "hint.slide": "Swipe down to slide under",
+  "help.slide": "Swipe down: slide",
+  "die.branch": "The branch swept you off",
+  "die.swing": "The swinging log knocked you off"
 }

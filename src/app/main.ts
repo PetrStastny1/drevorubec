@@ -60,7 +60,7 @@ function show(next: Screen): void {
   switch (next) {
     case 'title':
       render(`
-        <div class="logo"><h1>${t('title')}</h1><p>${t('subtitle')}</p></div>
+        <div class="logo"><h1>${t('title')}</h1></div>
         <div class="stack">
           <button class="btn go" data-act="play">${icon('play')} ${t('play')}<small>${t('level', { n: next1 + 1 })}</small></button>
           <button class="btn shopbtn" data-act="shop">${icon('store')} ${t('shop')}</button>
@@ -97,6 +97,7 @@ function show(next: Screen): void {
             <div>${icon('hand')} ${t('help.chop')}</div>
             <div>${icon('arrowBigUp')} ${t('help.jump')}</div>
             <div>${icon('moveHorizontal')} ${t('help.dodge')}</div>
+            <div>${icon('arrowBigDown')} ${t('help.slide')}</div>
           </div>
           <button class="btn small" data-act="reset">${t('resetProgress')}</button>
           <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
@@ -227,7 +228,7 @@ canvas.addEventListener('pointermove', (e) => {
   const th = Math.max(22, Math.min(window.innerWidth, window.innerHeight) * 0.06)
   if (Math.hypot(dx, dy) < th) return
   down.swiped = true
-  queued = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'jump' : 'none') : dx < 0 ? 'left' : 'right'
+  queued = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'jump' : 'slide') : dx < 0 ? 'left' : 'right'
 })
 const release = (e: PointerEvent) => {
   if (!down || down.id !== e.pointerId) return
@@ -246,7 +247,8 @@ window.addEventListener('keydown', (e) => {
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
   else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
   else if (k === 'ArrowRight' || k === 'd') queued = 'right'
-  else if (k === 'j' || k === 'Enter' || k === 'ArrowDown' || k === 's') queued = 'chop'
+  else if (k === 'ArrowDown' || k === 's') queued = 'slide'
+  else if (k === 'j' || k === 'Enter') queued = 'chop'
 })
 window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })
 document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') show('pause') })
@@ -265,7 +267,7 @@ function frame(now: number): void {
     while (acc >= DT) {
       let act = queued
       queued = 'none'
-      if (bot) act = run.hint === 'chop' ? 'chop' : botAct(run)
+      if (bot) act = run.hint === 'chop' ? 'chop' : run.hint === 'slide' ? 'slide' : botAct(run)
       step(run, act)
       acc -= DT
       if (run.dead || run.won) break
@@ -282,6 +284,8 @@ function frame(now: number): void {
       if (e === 'coin') sound.coin()
       if (e === 'bonk') sound.clang()
       if (e === 'spill') sound.land()
+      if (e === 'slide') sound.swing()
+      if (e === 'drop') sound.thud()
     }
     if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins }
     if (run.won) {
@@ -322,7 +326,7 @@ function updateHud(): void {
   if (hint) {
     hint.hidden = !run.hint
     if (run.hint) {
-      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : 'moveHorizontal')} ${t(`hint.${run.hint}`)}`
+      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : run.hint === 'slide' ? 'arrowBigDown' : 'moveHorizontal')} ${t(`hint.${run.hint}`)}`
       if (hint.dataset.k !== run.hint) { hint.innerHTML = html; hint.dataset.k = run.hint }
     }
   }

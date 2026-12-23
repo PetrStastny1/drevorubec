@@ -1,5 +1,5 @@
 // Packs the lumberjack model into src/models/man.glb (bundled into the script): Quaternius "Animated Men" Smooth_Male_Shirt,
-// CC0, exported from FBX by tools/sheet/fbx-run.ts with the clips run, jump, swordslash, death, idle.
+// CC0, exported from FBX by tools/sheet/fbx-run.ts with the clips run, jump, runningjump, swordslash, punch, death, idle.
 // Usage: npm run models  (MAN=/tmp/man-raw.glb)
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'

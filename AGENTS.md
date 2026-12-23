@@ -1,6 +1,6 @@
-# Dřevorubec / Timber Trail (repo drevorubec)
+# Timber Trap (repo drevorubec, working names Dřevorubec, Timber Trail)
 
-Use the user's development rules. Standalone TypeScript + Vite + three.js HTML5 runner for Poki and CrazyGames, no backend, accounts or database. A lumberjack runs a treetop walkway: tap to chop logs, swipe up to jump gaps, swipe sideways to dodge woodpiles, and learn the traps (rotten planks, a falling tree, honey bait, an iron log, a hive across the path, a pile that spills a log into your lane, a lure coin before a gap). Coins over every obstacle buy upgrades in the shop. 100 levels: 6 handmade, 94 generated and proven by the bot. Rebuilt from the Unity prototype on 22 Dec 2026 (Unity web build was 24 MB and slow to load).
+Use the user's development rules. Standalone TypeScript + Vite + three.js HTML5 runner for Poki and CrazyGames, no backend, accounts or database. A lumberjack runs a walkway high above the ground: tap to chop logs (four chop moves in turn), swipe up to jump gaps, swipe sideways to dodge woodpiles, swipe down to slide under branches, and learn the traps (rotten planks, a falling tree, honey bait, an iron log, a hive across the path, a pile that spills a log into your lane, a lure coin before a gap; from level 8 low branches, from 12 a swinging log, from 16 a branch that drops). Every level has its own look: eight places (pines, autumn, winter, gorge, swamp, night, canyon, blossom) at three times of day (`src/game/render3d/themes.ts`). Coins over every obstacle buy upgrades in the shop. 100 levels: 6 handmade, 94 generated and proven by the bot. Rebuilt from the Unity prototype on 22 Dec 2026 (Unity web build was 24 MB and slow to load).
 
 ## Structure
 

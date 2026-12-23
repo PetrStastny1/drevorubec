@@ -1,5 +1,5 @@
 // Level recipes. The path runs along +z; lanes are -1 left, 0 centre, 1 right (bitmask 1, 2, 4).
-export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure'
+export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure' | 'branch' | 'drop' | 'swing'
 
 export interface Ob {
   kind: Kind
@@ -11,8 +11,10 @@ export interface Ob {
   lanes: number
   /** Falling tree: shakes before it falls. */
   warn: boolean
-  /** Slow down and show the gesture the first time. */
+  /** Show the gesture the first time. */
   tutorial: boolean
+  /** Swinging log: where in its swing it is at the start (rad). */
+  phase: number
 }
 
 /** A coin to pick up: lane -1..1, height of its centre above the planks. */
@@ -34,7 +36,16 @@ export const COIN_HIGH = 2.1
 export const L = 1, C = 2, R = 4
 export const LEVEL_COUNT = 100
 
-const ob = (kind: Kind, z: number, extra: Partial<Ob> = {}): Ob => ({ kind, z, len: 1, lanes: 7, warn: false, tutorial: false, ...extra })
+const ob = (kind: Kind, z: number, extra: Partial<Ob> = {}): Ob => ({ kind, z, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0, ...extra })
+/** A low branch across the path: slide under it. */
+const branch = (z: number, tutorial = false) => ob('branch', z, { tutorial })
+/** A branch that hangs high enough to run under, until it drops as you come. */
+const drop = (z: number) => ob('drop', z)
+/** A log on two ropes swinging across the path. */
+const swingLog = (z: number, phase: number) => ob('swing', z, { phase })
+
+/** First level (1-based) where each newer trap can turn up; the first one of each comes on its own. */
+export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16 }
 const log = (z: number, tutorial = false) => ob('log', z, { tutorial })
 const iron = (z: number) => ob('iron', z)
 const gap = (z: number, len = 2.6, tutorial = false) => ob('gap', z, { len, tutorial })
@@ -95,6 +106,9 @@ export function coinsFor(level: Level): Coin[] {
       case 'tree': trail(o.z - 9, o.z - 3, 0); break
       case 'hive': row(o.z + 1, COIN_LOW, 2); break
       // where a greedy jump peaks, so it comes down in the gap that follows
+      case 'branch': row(o.z, 0.55); break
+      case 'drop': row(o.z, COIN_HIGH - 0.2, 2); break
+      case 'swing': row(o.z - 4, COIN_LOW); break
       case 'lure': out.push({ z: o.z + 3.2 - 0.32 * level.speed, lane: 0, y: COIN_HIGH }); break
     }
   }
@@ -118,7 +132,14 @@ export function generate(i: number): Level {
     if (k === last && (k === 'gap' || k === 'rot')) k = 'log'
     if (k === 'iron' && (last === 'pile' || last === 'hive' || last === 'tree' || last === 'spill')) k = 'log'
     if (k === 'spill' && (last === 'gap' || last === 'rot')) k = 'pile'
-    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : 12
+    // the newer traps: one more draw, once their level has come; the first of each is shown on its own
+    const q = r()
+    const open = (Object.entries(FIRST) as [Kind, number][]).filter(([, from]) => i + 1 >= from).map(([nk]) => nk)
+    const firstHere = open.find((nk) => i + 1 === FIRST[nk] && !level.obs.some((o) => o.kind === nk))
+    if (firstHere && level.obs.length === 2) k = firstHere
+    else if (q < 0.08 * open.length && k !== 'tree' && k !== 'hive') k = open[Math.floor(q / 0.08)]!
+    if (k === last && (k === 'swing' || k === 'drop')) k = 'branch'
+    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' ? 14 : 12
     if (z + need > level.finish - 8) break
     const lane = 1 << Math.floor(r() * 3)
     const free = 1 << Math.floor(r() * 3)
@@ -138,6 +159,9 @@ export function generate(i: number): Level {
       case 'tree': level.obs.push(tree(z + 6, r() < 0.6)); treeDone = true; z += 12; break
       case 'hive': level.obs.push(hive(z + 2)); hiveDone = true; z += 10; break
       case 'spill': level.obs.push(spill(z + 4, 7 & ~free)); z += 6; break
+      case 'branch': level.obs.push(branch(z, i + 1 === FIRST.branch && !level.obs.some((o) => o.kind === 'branch'))); break
+      case 'drop': level.obs.push(drop(z)); break
+      case 'swing': level.obs.push(swingLog(z + 2, r() * Math.PI * 2)); z += 4; break
     }
     last = k
     z += level.speed * gapSec + r() * 4

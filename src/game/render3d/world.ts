@@ -6,10 +6,11 @@ import {
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { rng } from '../logic/levels.ts'
-import { baitX, HALF, hivePhase, LANE_W, laneBit, SPILL_ROLL, treeFall, type ObState, type Run } from '../logic/run.ts'
+import { levels, rng } from '../logic/levels.ts'
+import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import { loadMan, type Man } from './man.ts'
+import { themeFor, type Crown, type Drift, type Theme } from './themes.ts'
 
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
@@ -20,6 +21,36 @@ const spillLanes = (lanes: number) => {
   const to = [-1, 0, 1].find((l) => !(lanes & laneBit(l))) ?? 0
   const from = to === 0 ? (lanes & 4 ? 1 : -1) : 0
   return { to, from }
+}
+
+/** One crown shape per kind of tree, about 2.5 units tall and 1 wide (instances scale it). */
+function crownGeometry(kind: Crown): BufferGeometry {
+  switch (kind) {
+    case 'round':
+    case 'blossom':
+      return mergeGeometries([
+        new SphereGeometry(0.75, 8, 6).translate(0, 0.9, 0),
+        new SphereGeometry(0.6, 8, 6).translate(0.35, 1.5, 0.1),
+        new SphereGeometry(0.55, 8, 6).translate(-0.35, 1.6, -0.1),
+        new SphereGeometry(0.5, 8, 6).translate(0, 2.05, 0),
+      ])!
+    case 'willow':
+      return mergeGeometries([
+        new SphereGeometry(0.8, 8, 6).translate(0, 1.8, 0),
+        new ConeGeometry(0.95, 1.6, 8, 1, true).translate(0, 0.9, 0),
+      ])!
+    case 'rock':
+      return mergeGeometries([new CylinderGeometry(0.55, 1, 2.55, 7).translate(0, 1.27, 0), new ConeGeometry(0.6, 0.5, 7).translate(0, 2.8, 0)])!
+    case 'snowpine':
+    case 'pine':
+    default:
+      return mergeGeometries([
+        new ConeGeometry(1, 1.1, 7).translate(0, 0.55, 0),
+        new ConeGeometry(0.8, 1.0, 7).translate(0, 1.15, 0),
+        new ConeGeometry(0.58, 0.9, 7).translate(0, 1.7, 0),
+        new ConeGeometry(0.36, 0.7, 7).translate(0, 2.2, 0),
+      ])!
+  }
 }
 
 interface ObView {
@@ -88,31 +119,38 @@ export class World {
       chipDark: new MeshStandardMaterial({ color: '#3a3330', roughness: 0.8 }),
       sign: new MeshStandardMaterial({ map: this.tex.sign, roughness: 0.8 }),
       rot: new MeshStandardMaterial({ map: this.tex.board, color: '#8f9a6a', roughness: 1 }),
+      leafGreen: new MeshLambertMaterial({ color: '#3f8a3a', flatShading: true }),
       gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
     }
     this.buildSky()
+    this.applyTheme(themeFor(0), 1)
   }
 
-  // ---------- static surroundings ----------
+  // ---------- surroundings: sky, light, forest, mist and what drifts in the air, set per level by its theme ----------
+  private skyU!: { top: { value: Color }; mid: { value: Color }; bottom: { value: Color } }
+  private hemi = new HemisphereLight('#cfe3ff', '#6b4a2b', 1.35)
+  private floor!: Mesh
+  private env = new Group()
+  private drift: Drift = 'leaves'
+  private themeKey = ''
+  private theme: Theme = themeFor(0)
+
   private buildSky(): void {
     const s = this.scene
-    const horizon = new Color('#f2dcb6')
-    s.fog = new Fog(horizon, 30, 170)
-    s.background = horizon
+    s.fog = new Fog('#f2dcb6', 30, 170)
+    this.skyU = { top: { value: new Color() }, mid: { value: new Color() }, bottom: { value: new Color() } }
     const sky = new Mesh(
       new SphereGeometry(400, 24, 12),
       new ShaderMaterial({
         side: BackSide, depthWrite: false, fog: false,
-        uniforms: { top: { value: new Color('#5f9fe0') }, mid: { value: new Color('#a9cdef') }, bottom: { value: horizon } },
+        uniforms: this.skyU,
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
         fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h > 0.15 ? mix(mid, top, clamp((h-0.15)/0.6,0.0,1.0)) : mix(bottom, mid, clamp((h+0.05)/0.2,0.0,1.0)); gl_FragColor = vec4(c,1.0); }',
       }),
     )
     sky.renderOrder = -1
-    s.add(sky)
-    s.add(new HemisphereLight('#cfe3ff', '#6b4a2b', 1.35))
+    s.add(sky, this.hemi)
     s.add(new AmbientLight('#ffffff', 0.25))
-    this.sun.position.set(-8, 14, -6)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
     const sc = this.sun.shadow.camera
@@ -120,69 +158,106 @@ export class World {
     this.sun.shadow.bias = -0.0008
     s.add(this.sun, this.sun.target)
 
-    // the forest: stylised pines rising from the mist far below
-    const r = rng(42)
-    const crown = mergeGeometries([
-      new ConeGeometry(1, 1.1, 7).translate(0, 0.55, 0),
-      new ConeGeometry(0.8, 1.0, 7).translate(0, 1.15, 0),
-      new ConeGeometry(0.58, 0.9, 7).translate(0, 1.7, 0),
-      new ConeGeometry(0.36, 0.7, 7).translate(0, 2.2, 0),
-    ])!
-    const N = 520
-    const crowns = new InstancedMesh(crown, this.mats.leaf, N)
-    const trunks = new InstancedMesh(new CylinderGeometry(0.1, 0.16, 1, 6).translate(0, 0.5, 0), new MeshLambertMaterial({ color: '#5a3a24' }), N)
-    const m = new Matrix4(), q = new Quaternion(), col = new Color()
-    const greens = ['#2f6b3a', '#3b7d3f', '#2a5e45', '#4a8a3a', '#356f4f', '#5c8f3e']
-    for (let i = 0; i < N; i++) {
-      const side = r() < 0.5 ? -1 : 1
-      const far = i > N * 0.7
-      const x = side * (far ? 30 + r() * 60 : 5.5 + r() * 26)
-      const z = -40 + r() * 360
-      const ax = Math.abs(x)
-      const top = far ? 6 + r() * 28 : ax < 11 ? -6 + r() * 5 : ax < 18 ? -3 + r() * 12 : 2 + r() * 20
-      const base = -42
-      const h = top - base
-      const crownH = Math.min(h * 0.6, 16 + r() * 8)
-      const rad = crownH * (0.2 + r() * 0.06)
-      q.setFromAxisAngle(UP, r() * Math.PI * 2)
-      m.compose(new Vector3(x, base + h - crownH, z), q, new Vector3(rad, crownH / 2.55, rad))
-      crowns.setMatrixAt(i, m)
-      crowns.setColorAt(i, col.set(greens[Math.floor(r() * greens.length)]).multiplyScalar(0.85 + r() * 0.3))
-      m.compose(new Vector3(x, base, z), q, new Vector3(rad * 0.9, h - crownH * 0.7, rad * 0.9))
-      trunks.setMatrixAt(i, m)
-    }
-    crowns.receiveShadow = false
-    s.add(crowns, trunks)
-
     // mist layers below the walkway
     for (const [y, a, rep] of [[-6, 0.45, 4], [-12, 0.7, 5], [-20, 0.95, 6]] as const) {
       const t = this.tex.mist.clone(); t.repeat.set(rep, rep * 3); t.needsUpdate = true
       const mesh = new Mesh(new PlaneGeometry(260, 520), new MeshBasicMaterial({ color: '#fff5e8', alphaMap: t, transparent: true, opacity: a, depthWrite: false }))
       mesh.rotation.x = -Math.PI / 2
       mesh.position.set(0, y, 150)
+      mesh.userData.alpha = a
       this.mist.push(mesh)
       s.add(mesh)
     }
-    const floor = new Mesh(new PlaneGeometry(600, 900), new MeshBasicMaterial({ color: '#efe0c4' }))
-    floor.rotation.x = -Math.PI / 2
-    floor.position.set(0, -30, 150)
-    s.add(floor)
-
-    // drifting leaves near the camera
-    const leafGeo = new PlaneGeometry(0.14, 0.2)
-    const leafMats = ['#d9731f', '#e9a52b', '#9bb03a', '#b8441c'].map((c) => new MeshLambertMaterial({ color: c, side: DoubleSide }))
-    for (let i = 0; i < 30; i++) {
-      const leaf = new Mesh(leafGeo, leafMats[i % leafMats.length])
-      leaf.position.set((r() - 0.5) * 14, r() * 8, r() * 40)
-      leaf.rotation.set(r() * 6, r() * 6, 0)
-      this.leaves.push(leaf)
-      s.add(leaf)
-    }
+    this.floor = new Mesh(new PlaneGeometry(600, 900), new MeshBasicMaterial({ color: '#efe0c4' }))
+    this.floor.rotation.x = -Math.PI / 2
+    this.floor.position.set(0, -30, 150)
+    s.add(this.floor, this.env)
     s.add(this.level)
+  }
+
+  /** Dresses the scene for a level: colours and light, then a new forest and drift when the place changed. */
+  private applyTheme(th: Theme, seed: number): void {
+    this.theme = th
+    const s = this.scene
+    const fog = s.fog as Fog
+    fog.color.set(th.horizon); fog.near = th.fogNear; fog.far = th.fogFar
+    s.background = new Color(th.horizon)
+    this.skyU.top.value.set(th.top); this.skyU.mid.value.set(th.mid); this.skyU.bottom.value.set(th.horizon)
+    this.hemi.color.set(th.skyLight); this.hemi.groundColor.set(th.groundLight)
+    this.sun.color.set(th.sun); this.sun.intensity = th.sunPower
+    this.sun.userData.dir = new Vector3(th.sunSide * 10, 4 + th.sunHigh * 14, -6)
+    for (const m of this.mist) {
+      const mat = m.material as MeshBasicMaterial
+      mat.color.set(th.mist)
+      mat.opacity = Math.min(1, (m.userData.alpha as number) * th.mistAlpha)
+    }
+    ;(this.floor.material as MeshBasicMaterial).color.set(th.floor)
+    ;(this.mats.board as MeshStandardMaterial).color.set(th.planks)
+    ;(this.mats.rot as MeshStandardMaterial).color.set(new Color('#8f9a6a').multiply(new Color(th.planks)))
+    ;(this.mats.rope as MeshStandardMaterial).color.set(th.rope)
+    ;(this.mats.post as MeshStandardMaterial).color.set(th.post)
+    ;(this.mats.lantern as MeshStandardMaterial).emissiveIntensity = th.lanterns
+    const key = `${th.key}:${seed}`
+    if (key === this.themeKey) return
+    this.themeKey = key
+
+    // a new forest
+    s.remove(this.env)
+    this.env.traverse((o) => { const m = o as Mesh; if (m.isMesh) { m.geometry.dispose(); if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() } })
+    this.env = new Group()
+    s.add(this.env)
+    this.leaves = []
+    const r = rng(seed)
+    const crown = crownGeometry(th.crown)
+    const N = Math.round(520 * th.density)
+    const crowns = new InstancedMesh(crown, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), N)
+    const trunks = new InstancedMesh(new CylinderGeometry(0.1, 0.16, 1, 6).translate(0, 0.5, 0), new MeshLambertMaterial({ color: th.trunk }), N)
+    const m = new Matrix4(), q = new Quaternion(), col = new Color()
+    const rocky = th.crown === 'rock'
+    for (let i = 0; i < N; i++) {
+      const side = r() < 0.5 ? -1 : 1
+      const far = i > N * 0.7
+      const x = side * (far ? 30 + r() * 60 : (rocky ? 9 : 5.5) + r() * 26)
+      const z = -40 + r() * 360
+      const ax = Math.abs(x)
+      const top = far ? 6 + r() * 28 : ax < 11 ? -6 + r() * 5 : ax < 18 ? -3 + r() * 12 : 2 + r() * 20
+      const base = -42
+      const h = top - base
+      // rock pillars are one tall crown; trees a crown on a trunk
+      const crownH = rocky ? h : Math.min(h * 0.6, 16 + r() * 8)
+      const rad = rocky ? 3 + r() * 5 : crownH * (th.crown === 'round' || th.crown === 'blossom' || th.crown === 'willow' ? 0.3 : 0.2 + r() * 0.06)
+      q.setFromAxisAngle(UP, r() * Math.PI * 2)
+      m.compose(new Vector3(x, base + h - crownH, z), q, new Vector3(rad, crownH / 2.55, rad))
+      crowns.setMatrixAt(i, m)
+      crowns.setColorAt(i, col.set(th.crownColors[Math.floor(r() * th.crownColors.length)]!).multiplyScalar(0.85 + r() * 0.3))
+      m.compose(new Vector3(x, base, z), q, rocky ? new Vector3(0.001, 0.001, 0.001) : new Vector3(rad * 0.9, h - crownH * 0.7, rad * 0.9))
+      trunks.setMatrixAt(i, m)
+    }
+    this.env.add(crowns, trunks)
+
+    // what drifts near the camera
+    this.drift = th.drift
+    if (th.drift !== 'none') {
+      const small = th.drift === 'snow' || th.drift === 'fireflies' || th.drift === 'dust'
+      const geo = small ? new PlaneGeometry(0.07, 0.07) : new PlaneGeometry(0.14, 0.2)
+      const glow = th.drift === 'fireflies'
+      const mats = th.driftColors.map((c) => (glow ? new MeshBasicMaterial({ color: c, side: DoubleSide }) : new MeshLambertMaterial({ color: c, side: DoubleSide })))
+      const n = th.drift === 'snow' ? 90 : th.drift === 'fireflies' ? 40 : 30
+      for (let i = 0; i < n; i++) {
+        const leaf = new Mesh(geo, mats[i % mats.length])
+        leaf.position.set((r() - 0.5) * 14, r() * 8, r() * 40)
+        leaf.rotation.set(r() * 6, r() * 6, 0)
+        if (glow) leaf.scale.setScalar(1.6)
+        this.leaves.push(leaf)
+        this.env.add(leaf)
+      }
+    }
   }
 
   // ---------- per level ----------
   build(run: Run): void {
+    const index = Math.max(0, levels().indexOf(run.level))
+    this.applyTheme(themeFor(index), 7 + index * 131)
     this.scene.remove(this.level)
     this.level.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })
     this.level = new Group()
@@ -295,6 +370,7 @@ export class World {
     }
 
     // big support trees beside the walkway, with a little platform and lantern
+    let supportCrown: BufferGeometry | undefined
     let side = 1
     for (let z = 6; z < zEnd - 4; z += 16 + r() * 5) {
       if (gaps.some((g) => Math.abs(g.z - z) < 4) || lv.obs.some((o) => o.kind === 'tree' && Math.abs(o.z + 7 - z) < 9)) continue
@@ -303,11 +379,12 @@ export class World {
       trunk.position.set(tx, -14, z)
       trunk.castShadow = true
       this.level.add(trunk)
-      const crown = new Mesh(new ConeGeometry(3.4, 7, 8), new MeshLambertMaterial({ color: '#336e3d', flatShading: true }))
-      crown.position.set(tx, 12, z)
-      const crown2 = new Mesh(new ConeGeometry(2.6, 5, 8), crown.material)
-      crown2.position.set(tx, 15.5, z)
-      this.level.add(crown, crown2)
+      const th = this.theme
+      const crown = new Mesh(supportCrown ??= crownGeometry(th.crown === 'rock' ? 'pine' : th.crown), new MeshLambertMaterial({ color: th.crown === 'rock' ? '#3a6e45' : th.crownColors[Math.floor(r() * th.crownColors.length)]!, flatShading: true }))
+      crown.position.set(tx, 8.5, z)
+      crown.scale.set(3.4, 3.6, 3.4)
+      crown.castShadow = true
+      this.level.add(crown)
       const deck = new Mesh(new CylinderGeometry(1.6, 1.6, 0.12, 16), this.mats.board)
       deck.position.set(tx, -0.12, z)
       deck.receiveShadow = true
@@ -379,6 +456,76 @@ export class World {
         }
         break
       }
+      case 'branch':
+      case 'drop': {
+        // a bough across the path, its ends in two trunks; the dropping one hangs on ropes from a beam
+        const g = new Group()
+        const bough = new Mesh(new CylinderGeometry(0.17, 0.24, 2 * HALF + 1.6, 9), this.mats.trunk)
+        bough.rotation.z = Math.PI / 2
+        bough.castShadow = true
+        g.add(bough)
+        const r = rng(Math.round(o.z * 10))
+        for (let i = 0; i < 7; i++) {
+          const tuft = new Mesh(new SphereGeometry(0.32 + r() * 0.2, 7, 6), this.mats.leafGreen)
+          tuft.position.set((r() - 0.5) * 2 * HALF * 1.1, 0.2 + r() * 0.25, (r() - 0.5) * 0.5)
+          tuft.scale.y = 0.7
+          g.add(tuft)
+        }
+        g.position.y = (o.kind === 'drop' ? BRANCH_HIGH : BRANCH_LOW) + 0.2
+        root.add(g)
+        parts.push(g)
+        if (o.kind === 'drop') {
+          const beam = new Mesh(new BoxGeometry(2 * HALF + 2, 0.22, 0.26), this.mats.post)
+          beam.position.y = 5.2
+          root.add(beam)
+          for (const sx of [-1, 1]) {
+            const rope = new Mesh(new CylinderGeometry(0.03, 0.03, 1, 5), this.mats.rope)
+            rope.position.x = sx * 1.9
+            root.add(rope)
+            parts.push(rope)
+          }
+        }
+        for (const sx of [-1, 1]) {
+          const post = new Mesh(new CylinderGeometry(0.22, 0.28, 7, 8), this.mats.trunk)
+          post.position.set(sx * (HALF + 0.9), 2.2, 0)
+          post.castShadow = true
+          root.add(post)
+        }
+        break
+      }
+      case 'swing': {
+        // a log on two ropes from a beam high over the path
+        const beam = new Mesh(new BoxGeometry(2 * HALF + 2.4, 0.24, 0.28), this.mats.post)
+        beam.position.y = SWING_PIVOT + 0.1
+        root.add(beam)
+        for (const sx of [-1, 1]) {
+          const post = new Mesh(new CylinderGeometry(0.2, 0.26, SWING_PIVOT + 4, 8), this.mats.post)
+          post.position.set(sx * (HALF + 1.1), (SWING_PIVOT - 4) / 2, 0)
+          post.castShadow = true
+          root.add(post)
+        }
+        const arm = new Group()
+        arm.position.y = SWING_PIVOT
+        for (const dz of [-0.45, 0.45]) {
+          const rope = new Mesh(new CylinderGeometry(0.03, 0.03, SWING_ROPE, 5), this.mats.rope)
+          rope.position.set(0, -SWING_ROPE / 2, dz)
+          arm.add(rope)
+        }
+        const logm = new Mesh(new CylinderGeometry(0.3, 0.3, 1.5, 12), this.mats.birch)
+        logm.rotation.z = Math.PI / 2
+        logm.position.y = -SWING_ROPE
+        logm.castShadow = true
+        for (const sx of [-1, 1]) {
+          const cut = new Mesh(new CylinderGeometry(0.29, 0.29, 0.02, 12), this.mats.rings)
+          cut.rotation.z = Math.PI / 2
+          cut.position.set(sx * 0.76, -SWING_ROPE, 0)
+          arm.add(cut)
+        }
+        arm.add(logm)
+        root.add(arm)
+        parts.push(arm)
+        break
+      }
       case 'pile':
       case 'spill': {
         for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l)) root.add(this.stack(l))
@@ -407,15 +554,17 @@ export class World {
           root.add(stand)
           const pivot = new Group()
           pivot.position.set(X(sx * 3.6), 0, 7)
-          const trunk = new Mesh(new CylinderGeometry(0.32, 0.45, 9, 10), this.mats.trunk)
-          trunk.position.y = 4.5
+          // drawn exactly TREE_LEN long and slim, so where it lies is where it hits
+          const trunk = new Mesh(new CylinderGeometry(0.28, 0.42, TREE_LEN - 2, 10), this.mats.trunk)
+          trunk.position.y = (TREE_LEN - 2) / 2
           trunk.castShadow = true
-          const c1 = new Mesh(new ConeGeometry(1.8, 3.2, 8), new MeshLambertMaterial({ color: '#2f6e3a', flatShading: true }))
-          c1.position.y = 8
-          const c2 = new Mesh(new ConeGeometry(1.3, 2.6, 8), c1.material)
-          c2.position.y = 9.8
+          const c1 = new Mesh(new ConeGeometry(0.95, 2.8, 8), new MeshLambertMaterial({ color: '#2f6e3a', flatShading: true }))
+          c1.position.y = TREE_LEN - 3.2
+          const c2 = new Mesh(new ConeGeometry(0.7, 2.2, 8), c1.material)
+          c2.position.y = TREE_LEN - 1.1
           c1.castShadow = c2.castShadow = true
           pivot.add(trunk, c1, c2)
+          pivot.userData.stand = stand
           root.add(pivot)
           parts.push(pivot)
         }
@@ -544,7 +693,8 @@ export class World {
     m.root.position.set(X(run.px), Math.max(run.py, -30), run.pz)
     m.root.rotation.set(0, run.veering ? -0.6 : 0, 0)
     m.run(run.level.speed)
-    m.update(dt * (run.hint ? 0.25 : 1))
+    m.slide(bodyHeight(run) === LOW && !run.dead)
+    m.update(dt)
 
     // obstacles
     run.obs.forEach((s, i) => {
@@ -560,6 +710,27 @@ export class World {
         })
         if (k > 1.4) v.root.visible = false
       }
+      // knocked apart by the helmet: it bursts into chips and is gone
+      if (s.done && (o.kind === 'pile' || o.kind === 'spill' || o.kind === 'tree') && v.root.visible) {
+        v.root.visible = false
+        this.burst(new Vector3(X(run.px), 1, run.pz + 0.8), 26, this.mats.pileBark, 1.4)
+        this.burst(new Vector3(X(run.px), 1, run.pz + 0.8), 14, this.mats.chip, 1.2)
+      }
+      if (o.kind === 'swing') {
+        const p = swingPos(o, t)
+        // angle back from the position (x = rope·sin a); mirrored like every logic x
+        v.parts[0]!.rotation.z = -Math.asin(Math.max(-1, Math.min(1, p.x / SWING_ROPE)))
+      }
+      if (o.kind === 'drop') {
+        const under = dropUnder(s, t)
+        v.parts[0]!.position.y = under + 0.2
+        for (const rope of v.parts.slice(1)) {
+          const top = 5.1, bottom = under + 0.25
+          rope.visible = !s.triggered || t - s.t0 < 0.05
+          rope.scale.y = top - bottom
+          rope.position.y = (top + bottom) / 2
+        }
+      }
       if (o.kind === 'spill' && s.triggered) {
         const k = Math.min(1, (t - s.t0) / SPILL_ROLL)
         const { to, from } = spillLanes(o.lanes)
@@ -574,7 +745,10 @@ export class World {
       }
       if (o.kind === 'tree' && s.triggered) {
         const side = s.baseX < 0 ? 0 : 1
-        const pivot = v.parts[side]
+        const pivot = v.parts[side]!
+        // the foot is where the rules put it (root sits at o.z)
+        pivot.position.set(X(s.baseX), 0, s.baseZ - o.z)
+        ;(pivot.userData.stand as Object3D).position.set(X(s.baseX), -20, s.baseZ - o.z)
         const k = treeFall(run, s)
         const wob = !s.landed && (t - s.t0) < (o.warn ? 0.6 : 0) ? Math.sin(t * 60) * 0.06 : 0
         const yaw = Math.atan2(X(s.tipX) - X(s.baseX), s.tipZ - s.baseZ)
@@ -636,11 +810,12 @@ export class World {
     }
 
     // leaves and mist drift
+    const fall = this.drift === 'snow' ? 1.1 : this.drift === 'fireflies' ? 0 : this.drift === 'dust' ? 0.1 : 0.5
     for (const [i, l] of this.leaves.entries()) {
       l.position.x += Math.sin(this.time * 1.3 + i) * 0.5 * dt
-      l.position.y -= 0.5 * dt
-      l.rotation.x += 1.5 * dt
-      l.rotation.y += 1 * dt
+      l.position.y -= fall * dt
+      if (this.drift === 'fireflies') { l.position.y += Math.sin(this.time * 2 + i * 1.7) * 0.4 * dt; l.lookAt(this.camera.position) }
+      else { l.rotation.x += 1.5 * dt; l.rotation.y += 1 * dt }
       if (l.position.y < -3 || l.position.z < run.pz - 6) l.position.set((Math.random() - 0.5) * 14, 8, run.pz + 5 + Math.random() * 35)
     }
     this.mist.forEach((ms, i) => {
@@ -682,7 +857,8 @@ export class World {
 
     // the sun's shadow follows the lumberjack
     this.sun.target.position.set(0, 0, run.pz + 3)
-    this.sun.position.set(-8, 14, run.pz - 4)
+    const sd = (this.sun.userData.dir as Vector3 | undefined) ?? new Vector3(-8, 14, -6)
+    this.sun.position.set(sd.x, sd.y, run.pz + sd.z + 2)
 
     this.renderer.render(this.scene, this.camera)
   }

@@ -62,6 +62,8 @@ export interface Man {
   axe: Object3D
   /** Shows the bought upgrades: helmet, axe head and boots by their step (0..3). */
   dress(gear: { axe: number; helmet: number; boots: number }): void
+  /** Sliding under a branch: lean back low on the planks (eased in and out). */
+  slide(on: boolean): void
   /** The helmet took a knock: it flies up and comes back, or is gone when it was the last one. */
   bonk(last: boolean): void
 }
@@ -208,6 +210,9 @@ export async function loadMan(): Promise<() => Man> {
     carry.time = TUNE.carry
     carry.timeScale = 0
     const slashUpper = act(part(slash, true, 'slashUpper'))!
+    const punchUpper = act(part(clips.get('punch')!, true, 'punchUpper'))!
+    punchUpper.setLoop(LoopOnce, 1)
+    punchUpper.clampWhenFinished = true
     const jump = act(clips.get('jump'))!
     const death = act(clips.get('death'))!
     const idle = act(clips.get('idle'))!
@@ -219,7 +224,16 @@ export async function loadMan(): Promise<() => Man> {
     jump.clampWhenFinished = true
 
     let swingLeft = 0
-    const all = [runLower, runUpper, carry, slashUpper, jump, death, idle]
+    let slideOn = false, slideK = 0
+    const all = [runLower, runUpper, carry, slashUpper, punchUpper, jump, death, idle]
+    // four chops, taken in turn so no two in a row look the same: side slash, quick jab, overhead, and now and then a spin
+    type Chop = 'slash' | 'jab' | 'overhead' | 'spin'
+    const ORDER: Chop[] = ['slash', 'overhead', 'jab', 'slash', 'jab', 'overhead', 'spin']
+    let chopN = 0
+    let chop: Chop = 'slash'
+    const SWING = 0.38
+    const torso = bones.Torso
+    const body = model
     const only = (keep: AnimationAction[], fade: number) => {
       for (const a of all) {
         if (keep.includes(a)) { if (!a.isRunning() || a.getEffectiveWeight() < 1) { a.enabled = true; a.setEffectiveWeight(1); a.fadeIn(fade).play() } }
@@ -237,6 +251,7 @@ export async function loadMan(): Promise<() => Man> {
       axe: edge,
       dress,
       bonk(last) { bonkT = 0; bonkLast = last },
+      slide(on) { slideOn = on },
       update(dt) {
         if (bonkT >= 0) {
           bonkT += dt
@@ -247,23 +262,37 @@ export async function loadMan(): Promise<() => Man> {
         }
         if (swingLeft > 0) {
           swingLeft -= dt
-          if (swingLeft <= 0) { carryAxe(); slashUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time; carry.reset().fadeIn(0.15).play(); carry.time = TUNE.carry; carry.timeScale = 0 }
+          if (swingLeft <= 0) { carryAxe(); body.rotation.y = 0; slashUpper.fadeOut(0.15); punchUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time; carry.reset().fadeIn(0.15).play(); carry.time = TUNE.carry; carry.timeScale = 0 }
         }
         mixer.update(dt)
+        slideK += Math.max(-dt * 8, Math.min(dt * 10, (slideOn ? 1 : 0) - slideK))
+        body.rotation.x = -1.15 * slideK
+        body.position.y = 0.32 * slideK
+        body.position.z = -0.25 * slideK
+        // on top of the clip: bend over for the overhead chop, turn round for the spin
+        if (swingLeft > 0) {
+          const k = 1 - swingLeft / SWING
+          if (chop === 'overhead' && torso) torso.rotation.x += Math.sin(k * Math.PI) * 0.7
+          if (chop === 'spin') body.rotation.y = k * k * (3 - 2 * k) * Math.PI * 2
+        }
       },
       run(speed) {
         runLower.timeScale = runUpper.timeScale = speed / 7
       },
       swing() {
-        swingLeft = 0.38
+        chop = ORDER[chopN++ % ORDER.length]!
+        swingLeft = SWING
         chopAxe()
         runUpper.fadeOut(0.05)
         carry.fadeOut(0.05)
-        slashUpper.reset()
-        slashUpper.time = 0.32
-        slashUpper.timeScale = 1.6
-        slashUpper.setEffectiveWeight(1)
-        slashUpper.fadeIn(0.05).play()
+        const a = chop === 'jab' ? punchUpper : slashUpper
+        const other = a === slashUpper ? punchUpper : slashUpper
+        if (other.isRunning()) other.fadeOut(0.05)
+        a.reset()
+        a.time = chop === 'jab' ? 0.18 : chop === 'overhead' ? 0.26 : 0.32
+        a.timeScale = chop === 'jab' ? 1.5 : 1.6
+        a.setEffectiveWeight(1)
+        a.fadeIn(0.05).play()
       },
       jump() {
         jump.reset()

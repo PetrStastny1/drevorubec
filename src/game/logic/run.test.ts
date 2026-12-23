@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { levels, LEVEL_COUNT } from './levels.ts'
 import { botAct, playLevel } from './bot.ts'
-import { startRun, step, type Run } from './run.ts'
+import { startRun, step, type Act, type Run } from './run.ts'
 
-const runUntil = (run: Run, pred: (r: Run) => boolean, act: (r: Run) => 'none' | 'chop' | 'jump' | 'left' | 'right' = () => 'none') => {
+const runUntil = (run: Run, pred: (r: Run) => boolean, act: (r: Run) => Act = () => 'none') => {
   for (let i = 0; i < 60 * 60 && !pred(run); i++) step(run, act(run))
 }
 
@@ -16,13 +16,13 @@ test('there are 100 levels and the bot finishes every one', () => {
 })
 
 test('running into a log without chopping ends the run', () => {
-  const run = startRun({ coins: [], place: 0, speed: 7, finish: 60, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 60, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
   runUntil(run, (r) => !!r.dead || r.won)
   assert.equal(run.dead, 'log')
 })
 
 test('a tap just before the log chops it and counts the wood', () => {
-  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
   runUntil(run, (r) => r.pz > 8)
   step(run, 'chop')
   runUntil(run, (r) => !!r.dead || r.won)
@@ -56,7 +56,7 @@ test('every obstacle has coins over it', () => {
 })
 
 test('the spilled log rolls into the free lane: jump it, or the helmet takes the knock', () => {
-  const lv = { coins: [], place: 0, speed: 8, finish: 40, obs: [{ kind: 'spill' as const, z: 20, len: 1, lanes: 3, warn: false, tutorial: false }] }
+  const lv = { coins: [], place: 0, speed: 8, finish: 40, obs: [{ kind: 'spill' as const, z: 20, len: 1, lanes: 3, warn: false, tutorial: false, phase: 0 }] }
   const stay = startRun(lv)
   runUntil(stay, (r) => !!r.dead || r.won, () => 'right')
   assert.equal(stay.dead, 'spill')
@@ -88,7 +88,7 @@ test('the bot also finishes every level with full gear', () => {
 })
 
 test('a swipe up clears a gap, standing still does not', () => {
-  const gap = { kind: 'gap' as const, z: 10, len: 2.6, lanes: 7, warn: false, tutorial: false }
+  const gap = { kind: 'gap' as const, z: 10, len: 2.6, lanes: 7, warn: false, tutorial: false, phase: 0 }
   const fall = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [gap] })
   runUntil(fall, (r) => !!r.dead || r.won)
   assert.equal(fall.dead, 'gap')
@@ -101,7 +101,7 @@ test('a swipe up clears a gap, standing still does not', () => {
 
 test('the falling tree lands on a player who does nothing', () => {
   for (const [speed, warn] of [[7, false], [11.7, true], [11.7, false]] as const) {
-    const run = startRun({ coins: [], place: 0, speed, finish: 60, obs: [{ kind: 'tree', z: 25, len: 1, lanes: 7, warn, tutorial: false }] })
+    const run = startRun({ coins: [], place: 0, speed, finish: 60, obs: [{ kind: 'tree', z: 25, len: 1, lanes: 7, warn, tutorial: false, phase: 0 }] })
     let before = false
     runUntil(run, (r) => !!r.dead || r.won, (r) => { before ||= r.obs[0]!.landed; return 'none' })
     assert.equal(run.dead, 'tree')
@@ -110,7 +110,7 @@ test('the falling tree lands on a player who does nothing', () => {
 })
 
 test('a tap swings the axe even with nothing in reach, and one swing covers a chop just after', () => {
-  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false }] })
+  const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
   runUntil(run, (r) => r.pz > 6.9)
   run.events.length = 0
   step(run, 'chop')
@@ -119,4 +119,40 @@ test('a tap swings the axe even with nothing in reach, and one swing covers a ch
   runUntil(run, (r) => r.wood > 0 || !!r.dead)
   assert.equal(run.wood, 1)
   assert.ok(!run.events.includes('swing'), 'no second swing for the buffered chop')
+})
+
+const one = (kind: 'branch' | 'drop' | 'swing', phase = 0) =>
+  ({ coins: [], place: 0, speed: 8, finish: 40, obs: [{ kind, z: 20, len: 1, lanes: 7, warn: false, tutorial: false, phase }] })
+
+test('a low branch: slide under it; running or jumping into it ends the run', () => {
+  const stand = startRun(one('branch'))
+  runUntil(stand, (r) => !!r.dead || r.won)
+  assert.equal(stand.dead, 'branch')
+  const hop = startRun(one('branch'))
+  runUntil(hop, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 1.5 && r.py === 0 ? 'jump' : 'none'))
+  assert.equal(hop.dead, 'branch')
+  const slide = startRun(one('branch'))
+  runUntil(slide, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 2 && 20 - r.pz > 1.8 ? 'slide' : 'none'))
+  assert.equal(slide.won, true)
+})
+
+test('the dropping branch hangs high, then falls as you come: slide late', () => {
+  const stand = startRun(one('drop'))
+  runUntil(stand, (r) => !!r.dead || r.won)
+  assert.equal(stand.dead, 'branch')
+  const slide = startRun(one('drop'))
+  runUntil(slide, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 2 && 20 - r.pz > 1.8 ? 'slide' : 'none'))
+  assert.equal(slide.won, true)
+})
+
+test('the swinging log hits whoever is under it', () => {
+  // phase so that the log hangs low in the middle when the runner reaches it
+  const v = 8, arrive = (20 - -6) / v
+  const phase = -(arrive / 3) * Math.PI * 2
+  const mid = startRun(one('swing', phase))
+  runUntil(mid, (r) => !!r.dead || r.won)
+  assert.equal(mid.dead, 'swing')
+  const side = startRun(one('swing', phase))
+  runUntil(side, (r) => !!r.dead || r.won, () => 'left')
+  assert.equal(side.won, true)
 })
