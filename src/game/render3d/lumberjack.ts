@@ -309,23 +309,21 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       // the forearm, elbow to wrist: in a chop the axe goes on along it
       cFwd.copy(at(hand)).sub(at(fore)).normalize()
       cDir.lerp(cFwd, k).normalize()
-      // turn the wrist so the handle in the fist points there. Running, the whole fist is held still (knuckles
-      // forward), so the axe does not twist in the palm as the arm swings; in a chop only the handle's direction is set
+      // turn the wrist so the handle in the fist points there, and the knuckles (the edge) face the way an axe swings:
+      // square to the handle, turning about his side-to-side axis. Upright it faces forward, laid forward it faces
+      // down, so a blow always lands edge-first and the axe never twists in his palm
       handle(cSide)
-      cQ.setFromUnitVectors(cSide, cDir)
-      if (k < 1) {
-        hZ.copy(fist).sub(at(hand)).addScaledVector(cSide, -tmp.copy(fist).sub(at(hand)).dot(cSide)).normalize()
-        hY.crossVectors(hZ, cSide)
-        hM.makeBasis(cSide, hY, hZ)
-        hQ.setFromRotationMatrix(hM)
-        // where the knuckles should face: forward, square to the handle
-        const up = tmp.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize().applyQuaternion(rQ)
-        hZ.set(0, 0, 1).applyQuaternion(rQ).addScaledVector(up, -hZ.dot(up)).normalize()
-        hY.crossVectors(hZ, up)
-        hM.makeBasis(up, hY, hZ)
-        const held = new Quaternion().setFromRotationMatrix(hM).multiply(hQ.invert())
-        cQ.slerp(held, 1 - k)
-      }
+      hZ.copy(fist).sub(at(hand)).addScaledVector(cSide, -tmp.copy(fist).sub(at(hand)).dot(cSide)).normalize()
+      hY.crossVectors(hZ, cSide)
+      hM.makeBasis(cSide, hY, hZ)
+      hQ.setFromRotationMatrix(hM)
+      hX.set(1, 0, 0).applyQuaternion(rQ)
+      hZ.crossVectors(hX, cDir)
+      if (hZ.lengthSq() < 0.04) hZ.set(0, 0, 1).applyQuaternion(rQ)
+      hZ.addScaledVector(cDir, -hZ.dot(cDir)).normalize()
+      hY.crossVectors(hZ, cDir)
+      hM.makeBasis(cDir, hY, hZ)
+      cQ.setFromRotationMatrix(hM).multiply(hQ.invert())
       hand.getWorldQuaternion(bQ)
       bQ.premultiply(cQ)
       fore.getWorldQuaternion(cQ)
