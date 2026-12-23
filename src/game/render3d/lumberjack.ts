@@ -21,6 +21,8 @@ const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ??
 const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
+// share of the walkway's speed the feet keep up with (1: no sliding at all)
+const STRIDE = fit('stride', [0.85])[0]!
 // how the long axes (modelled standing) are laid down along x like the hatchets
 const LONGROT = fit('longrot', [Math.PI, 0, -Math.PI / 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
@@ -30,6 +32,9 @@ function inPlace(clip: AnimationClip): AnimationClip {
   for (const t of clip.tracks) {
     if (!t.name.endsWith('Hips.position') || !(t instanceof VectorKeyframeTrack)) continue
     const x0 = t.values[0]!, z0 = t.values[2]!
+    // how far the clip carries him forward per second, in the file's own units (to match the legs to the run speed)
+    const n = t.values.length
+    clip.userData = { drift: Math.hypot(t.values[n - 3]! - x0, t.values[n - 1]! - z0) / clip.duration }
     for (let i = 0; i < t.values.length; i += 3) { t.values[i] = x0; t.values[i + 2] = z0 }
   }
   return clip
@@ -82,6 +87,7 @@ export async function loadLumberjack(): Promise<() => Man> {
   const source = body!.scene
   source.updateMatrixWorld(true)
   const scale = HEIGHT / new Box3().setFromObject(source, true).getSize(new Vector3()).y
+  if (q.has("drift")) (globalThis as Record<string, unknown>).__drift = { scale, run: clips.get("Running")!.userData.drift, fast: clips.get("RunFast")!.userData.drift, hipsScale: source.getObjectByName("mixamorigHips")?.getWorldScale(new Vector3()).x }
 
   const clip = (name: string) => clips.get(name)!
   const run = clip('Running'), runFast = clip('RunFast')
@@ -241,8 +247,11 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       }
     }
     let fast = false, speedNow = 7
+    // legs that keep up with the walkway: at timeScale 1 a planted foot slides back at 2.7 m/s in Running and 3.8 m/s
+    // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
+    const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
-    const startRun = (fade: number) => { fast = speedNow > 9.4; only(legs(), fade); for (const a of legs()) a.timeScale = speedNow / (fast ? 10 : 7) }
+    const startRun = (fade: number) => { fast = speedNow > 6.5; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
@@ -375,7 +384,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       },
       run(speed) {
         speedNow = speed
-        for (const a of legs()) a.timeScale = speed / (fast ? 10 : 7)
+        for (const a of legs()) a.timeScale = stride(speed)
       },
       swing(dur) {
         const spinNow = chopN++ % 5 === 4

@@ -1,6 +1,6 @@
 // Dev page: the Meshy lumberjack through the game's Man interface: basic, Professional and Master gear, from the front
 // and the game camera's side; ?pose=run|chop|jump|slide|die:<why>|cheer, ?t=seconds. Not in the build.
-import { Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { Vector3, Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import { loadLumberjack } from '../../src/game/render3d/lumberjack.ts'
 const q = new URLSearchParams(location.search)
 const pose = q.get('pose') ?? 'idle', T = Number(q.get('t') ?? 0.6)
@@ -34,4 +34,21 @@ views.forEach(([g, back], i) => {
   if (q.get('fov') && back) { cam.fov = Number(q.get('fov')); cam.updateProjectionMatrix() }
   r.setViewport(i * W, 0, W, H); r.setScissor(i * W, 0, W, H); r.render(sc, cam)
 })
+if (q.has('feet')) {
+  // how fast a planted foot slides back under him at timeScale 1: the speed the clip is made for
+  const out: Record<string, number> = {}
+  for (const sp of [7, 10]) {
+    const m = make(); m.land(); m.run(sp)
+    m.root.updateMatrixWorld(true)
+    const foot = m.root.getObjectByName('mixamorigLeftToeBase') ?? m.root.getObjectByName('mixamorigLeftFoot')!
+    const ys: number[] = [], zs: number[] = []
+    for (let k = 0; k < 240; k++) { m.update(1 / 120); m.root.updateMatrixWorld(true); const v = foot.getWorldPosition(new Vector3()); ys.push(v.y); zs.push(v.z) }
+    const lo = Math.min(...ys)
+    const vs: number[] = []
+    for (let k = 1; k < 240; k++) if (ys[k]! < lo + 0.03) vs.push((zs[k - 1]! - zs[k]!) * 120)
+    vs.sort((a, b) => a - b)
+    out[`clip@${sp}`] = vs[Math.floor(vs.length / 2)]!
+  }
+  ;(window as unknown as { feet: unknown }).feet = out
+}
 ;(window as unknown as { ready: boolean }).ready = true
