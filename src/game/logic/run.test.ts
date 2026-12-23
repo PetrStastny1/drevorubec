@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { levels, LEVEL_COUNT } from './levels.ts'
 import { botAct, playLevel } from './bot.ts'
-import { startRun, step, type Act, type Run } from './run.ts'
+import { revive, startRun, step, type Act, type Run } from './run.ts'
 
 const runUntil = (run: Run, pred: (r: Run) => boolean, act: (r: Run) => Act = () => 'none') => {
   for (let i = 0; i < 60 * 60 && !pred(run); i++) step(run, act(run))
@@ -155,4 +155,34 @@ test('the swinging log hits whoever is under it', () => {
   const side = startRun(one('swing', phase))
   runUntil(side, (r) => !!r.dead || r.won, () => 'left')
   assert.equal(side.won, true)
+})
+
+test('a second chance puts you back past what ended the run, once', () => {
+  for (const [i, act] of [[0, 'none'], [1, 'none'], [5, 'none']] as const) {
+    const run = startRun(levels()[i]!)
+    runUntil(run, (r) => !!r.dead || r.won, () => act)
+    assert.ok(run.dead, `level ${i + 1} ends when nothing is done`)
+    assert.equal(revive(run), true)
+    assert.equal(run.dead, null)
+    for (let k = 0; k < 30; k++) step(run, 'none')
+    assert.equal(run.dead, null, 'not killed again straight away')
+    assert.equal(revive(run), false)
+  }
+})
+
+test('on level 1 the tree creaks first and the hint says to dodge', () => {
+  const run = startRun(levels()[0]!)
+  runUntil(run, (r) => r.hint === 'dodge' && r.pz > 60 || !!r.dead, (r) => {
+    // play the first part correctly
+    if (r.hint === 'chop') return 'chop'
+    if (r.hint === 'jump') return 'jump'
+    if (r.hint === 'dodge') return 'left'
+    return 'none'
+  })
+  assert.equal(run.dead, null)
+  assert.equal(run.hint, 'dodge')
+  const left = run.lane === -1 ? 'right' : 'left'
+  step(run, left)
+  runUntil(run, (r) => !!r.dead || r.won)
+  assert.equal(run.won, true)
 })

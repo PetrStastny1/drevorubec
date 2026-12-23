@@ -47,7 +47,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive'
 
 export interface Run {
   level: Level
@@ -79,6 +79,8 @@ export interface Run {
   slideUntil: number
   /** A slide asked for during the slide hint, made just before the branch. */
   slideArmed: boolean
+  /** The second chance has been used. */
+  revived: boolean
   obs: ObState[]
   hint: Hint | null
   /** Rotten planks look different once one has given way under you. */
@@ -95,7 +97,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
-    dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false,
+    dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
   }
@@ -370,6 +372,8 @@ function hazards(run: Run): void {
           s.tipX = s.baseX + (ax / d) * TREE_LEN
           s.tipZ = s.baseZ + (az / d) * TREE_LEN
           run.events.push('tree')
+          // the first time, say what to do while it falls
+          if (o.tutorial && !run.hint) run.hint = 'dodge'
         }
         if (s.triggered && treeFall(run, s) >= 1) s.landed = true
         if (s.landed && !s.done && run.py < 1 && segDist(run.px, run.pz, s.baseX, s.baseZ, s.tipX, s.tipZ) < 0.75) {
@@ -394,7 +398,7 @@ function tutorial(run: Run): void {
   if (run.hint) return
   for (const s of run.obs) {
     const o = s.ob
-    if (!o.tutorial || s.triggered) continue
+    if (!o.tutorial || s.triggered || o.kind === 'tree') continue
     const dz = o.z - run.pz
     // shown about a second ahead, while the run keeps its pace
     if (dz <= 0.5 || dz >= run.level.speed * 1.1) continue
@@ -404,6 +408,38 @@ function tutorial(run: Run): void {
     run.hint = o.kind === 'log' ? 'chop' : o.kind === 'gap' ? 'jump' : o.kind === 'branch' ? 'slide' : 'dodge'
     return
   }
+}
+
+/**
+ * A second chance (after a rewarded ad): back on the planks where the run ended, the obstacle that ended it gone,
+ * a moment before the next one comes. Only once per run.
+ */
+export function revive(run: Run): boolean {
+  if (!run.dead || run.revived) return false
+  const why = run.dead
+  run.revived = true
+  run.dead = null
+  run.veering = false
+  run.blindUntil = -1
+  run.stopAtZ = Infinity
+  run.hint = null
+  run.jumpArmed = run.slideArmed = false
+  run.slideUntil = -1
+  // clear everything that could still hurt within a few metres, and step past a gap or a broken plank
+  for (const s of run.obs) {
+    const o = s.ob
+    if (o.z + o.len < run.pz - 2 || o.z > run.pz + 4) continue
+    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false }
+    if (!s.done) { s.done = true; s.t0 = run.t }
+    s.triggered = true
+  }
+  if (why === 'tree' || why === 'swing') for (const s of run.obs) if ((s.ob.kind === 'tree' || s.ob.kind === 'swing') && s.triggered) s.done = true
+  run.lane = nearestLane(run)
+  run.px = run.lane * LANE_W
+  run.py = 0
+  run.vy = 0
+  run.events.push('revive')
+  return true
 }
 
 function die(run: Run, why: Death): void {

@@ -88,3 +88,5 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 .btn.buy .icon { color: var(--honey); }
 .btn.buy:disabled { background: #9a9a92; box-shadow: 0 5px 0 #6c6c66; opacity: 0.8; cursor: default; }
 .maxed { display: flex; align-items: center; gap: 6px; font-weight: var(--w-display); color: var(--moss-edge); flex: none; }
+.card .tip { font-size: var(--text-m); font-weight: var(--w-bold); color: var(--moss-edge); margin: -4px 0 4px; }
+.btn.danger { background: #c0392b; box-shadow: 0 5px 0 #8a2418; }

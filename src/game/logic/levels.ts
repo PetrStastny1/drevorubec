@@ -75,7 +75,7 @@ function handmade(): Level[] {
   const lv = (place: number, speed: number, finish: number, obs: Ob[]): Level => ({ place, speed, finish, obs, coins: [] })
   return [
     // 1: chop, jump, dodge one at a time, then the first troll: a tree drops onto you.
-    lv(0, 5.5, 100, [log(22, true), gap(40, 2.6, true), pile(58, C | R, true), tree(80, false)]),
+    lv(0, 5.5, 100, [log(22, true), gap(40, 2.6, true), pile(58, C | R, true), ob('tree', 80, { warn: true, tutorial: true })]),
     // 2: the same gestures a little faster, then a rotten plank that looks like the others.
     lv(1, 6.2, 132, [log(20), pile(34, L | C), gap(48), log(62), rot(76, C), gap(92), pile(106, C | R), log(118)]),
     // 3: the honey bait: chop it and the bees blind you off the walkway.
@@ -119,8 +119,8 @@ export function coinsFor(level: Level): Coin[] {
 export function generate(i: number): Level {
   const r = rng(1000 + i * 7919)
   const t = Math.max(0, (i - 6) / (LEVEL_COUNT - 7))
-  const level: Level = { place: 5 + (i % 15), speed: 8.2 + 3 * t, finish: 130 + 120 * t, obs: [], coins: [] }
-  const gapSec = 1.95 - 0.6 * t
+  const level: Level = { place: 5 + (i % 15), speed: 8.2 + 3 * t, finish: 145 + 105 * t, obs: [], coins: [] }
+  const gapSec = 1.8 - 0.5 * t
   let z = 20
   let last: Kind = 'log'
   let treeDone = false, hiveDone = false

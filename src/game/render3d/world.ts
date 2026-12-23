@@ -1,7 +1,7 @@
 // The treetop walkway, drawn with three.js. Reads the run, never changes it. Logic x is mirrored (three.js looks down +z with +x to the left).
 import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
-  Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFSoftShadowMap,
+  Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
 } from 'three'
@@ -10,6 +10,7 @@ import { levels, rng } from '../logic/levels.ts'
 import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import { loadMan, type Man } from './man.ts'
+import { t } from '../../i18n/index.ts'
 import { themeFor, type Crown, type Drift, type Theme } from './themes.ts'
 
 const X = (x: number) => -x
@@ -91,12 +92,12 @@ export class World {
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = PCFSoftShadowMap
+    this.renderer.shadowMap.type = PCFShadowMap
   }
 
   async load(): Promise<void> {
     this.makeMan = await loadMan()
-    this.tex = { board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture('CÍL') }
+    this.tex = { board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
     const bark = this.tex.bark.clone(); bark.repeat.set(2, 14); bark.needsUpdate = true
     const stringer = this.tex.bark.clone(); stringer.repeat.set(1, 30); stringer.needsUpdate = true
     this.mats = {
@@ -677,6 +678,7 @@ export class World {
       if (e === 'jump') this.man.jump()
       if (e === 'land') this.man.land()
       if (e === 'die') { this.man.die(); this.shake = 0.35 }
+      if (e === 'revive') { this.man.land(); this.snap = true }
       if (e === 'win') this.man.idle()
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
@@ -711,7 +713,7 @@ export class World {
         if (k > 1.4) v.root.visible = false
       }
       // knocked apart by the helmet: it bursts into chips and is gone
-      if (s.done && (o.kind === 'pile' || o.kind === 'spill' || o.kind === 'tree') && v.root.visible) {
+      if (s.done && (o.kind === 'pile' || o.kind === 'spill' || o.kind === 'tree' || o.kind === 'branch' || o.kind === 'drop' || o.kind === 'swing') && v.root.visible) {
         v.root.visible = false
         this.burst(new Vector3(X(run.px), 1, run.pz + 0.8), 26, this.mats.pileBark, 1.4)
         this.burst(new Vector3(X(run.px), 1, run.pz + 0.8), 14, this.mats.chip, 1.2)

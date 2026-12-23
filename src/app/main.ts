@@ -3,6 +3,8 @@ import '../styles/main.css'
 import { levels, LEVEL_COUNT } from '../game/logic/levels.ts'
 import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
 import { botAct } from '../game/logic/bot.ts'
+import { revive } from '../game/logic/run.ts'
+import { themeFor } from '../game/render3d/themes.ts'
 import { buy, ITEMS, MAX_STEP, nextPrice, type Item } from '../game/logic/shop.ts'
 import { World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
@@ -33,6 +35,14 @@ let acc = 0
 let queued: Act = 'none'
 let bot = params.has('bot')
 let gamesPlayed = 0
+/** An ad is on screen (or a level is being started behind one): every input waits. */
+let adRunning = false
+/** Reset asks twice. */
+let resetArmed = false
+/** Doubled coins already taken on this win screen. */
+let doubled = false
+const keyboard = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches && !('ontouchstart' in window)
+const adHooks = { started: () => { adRunning = true; sound.setForcedMute(true) }, ended: () => sound.setForcedMute(platform.forcedMute()) }
 /** The run's coins are added to the save once, when it ends. */
 let banked = false
 const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints' } as const satisfies Record<Item, string>
@@ -54,8 +64,9 @@ function render(html: string, cls = 'veil'): void {
 function show(next: Screen): void {
   screen = next
   hud.hidden = !(next === 'play' || next === 'dead')
-  if (next === 'play' || next === 'dead') platform.gameplayStart()
+  if (next === 'play') platform.gameplayStart()
   else platform.gameplayStop()
+  if (next !== 'settings') resetArmed = false
   const next1 = Math.min(save.unlocked, LEVEL_COUNT - 1)
   switch (next) {
     case 'title':
@@ -94,12 +105,12 @@ function show(next: Screen): void {
           <h2>${t('settings')}</h2>
           <button class="btn" data-act="sound">${icon(save.sound ? 'volume2' : 'volumeX')} ${t('sound')}: ${t(save.sound ? 'on' : 'off')}</button>
           <div class="help">
-            <div>${icon('hand')} ${t('help.chop')}</div>
-            <div>${icon('arrowBigUp')} ${t('help.jump')}</div>
-            <div>${icon('moveHorizontal')} ${t('help.dodge')}</div>
-            <div>${icon('arrowBigDown')} ${t('help.slide')}</div>
+            <div>${icon('hand')} ${t(keyboard ? 'keys.chop' : 'help.chop')}</div>
+            <div>${icon('arrowBigUp')} ${t(keyboard ? 'keys.jump' : 'help.jump')}</div>
+            <div>${icon('moveHorizontal')} ${t(keyboard ? 'keys.dodge' : 'help.dodge')}</div>
+            <div>${icon('arrowBigDown')} ${t(keyboard ? 'keys.slide' : 'help.slide')}</div>
           </div>
-          <button class="btn small" data-act="reset">${t('resetProgress')}</button>
+          <button class="btn small ${resetArmed ? 'danger' : ''}" data-act="reset">${t(resetArmed ? 'resetSure' : 'resetProgress')}</button>
           <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
         </div>`)
       break
@@ -135,7 +146,9 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${t(`die.${run.dead}`)}</h2>
+          <p class="tip">${t(`tip.${run.dead}`)}</p>
           ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
+          ${platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
           <p>${t('tapRetry')}</p>
           <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
@@ -145,7 +158,8 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
-          <div class="gain">${icon('coins', 'gold')} +${run.coins} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          <div class="gain">${icon('coins', 'gold')} +${run.coins * (doubled ? 2 : 1)} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          ${platform.adsEnabled && run.coins > 0 && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double')}</button>` : ''}
           <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
           ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
           <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
@@ -158,11 +172,17 @@ let levelPage = 0
 let settingsBack: Screen = 'title'
 let shopBack: Screen = 'title'
 
+/** The place's name follows its look: the place, and the time of day when it is not plain day. */
+function placeName(i: number): string {
+  const [place, time] = themeFor(i).key.split('-') as [string, string | undefined]
+  return time ? `${t(`where.${place}`)} · ${t(`when.${time}`)}` : t(`where.${place}`)
+}
+
 function renderHud(): void {
   hud.innerHTML = `
     <div class="top">
       <button class="round" data-act="pause" aria-label="${t('pause')}">${icon('pause')}</button>
-      <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${t(`place.${run.level.place}`)}</div>
+      <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${placeName(levelIdx)}</div>
       <div class="wd">${icon('coins', 'gold')} <span id="wd">${run.coins}</span> <span id="shield"></span></div></div>
     </div>
     <div class="bar"><i id="prog"></i></div>
@@ -171,20 +191,52 @@ function renderHud(): void {
 }
 
 async function startLevel(i: number): Promise<void> {
-  // a short ad between levels on portals that have them, never before the first few
+  if (adRunning) return
+  // the portal decides whether a break really shows an ad (Poki and CrazyGames pace them); none before the first level
   gamesPlayed++
-  if (platform.adsEnabled && gamesPlayed > 3 && gamesPlayed % 3 === 0) {
-    await platform.midgame({ started: () => sound.setForcedMute(true), ended: () => sound.setForcedMute(platform.forcedMute()) })
+  if (platform.adsEnabled && gamesPlayed > 1) {
+    adRunning = true
+    platform.gameplayStop()
+    try { await platform.midgame(adHooks) } finally { adRunning = false }
   }
+  queued = 'none'
   newRun(i)
   show('play')
+}
+
+/** Rewarded ad: a second chance where the run ended. */
+async function secondChance(): Promise<void> {
+  if (adRunning || !run.dead || run.revived) return
+  adRunning = true
+  let watched = false
+  try { watched = await platform.rewarded(adHooks) } finally { adRunning = false }
+  if (!watched || !revive(run)) { show('dead'); return }
+  queued = 'none'
+  acc = 0
+  deadFor = 0
+  banked = false
+  // the coins already banked at the death stay; the run keeps counting from there
+  save.coins -= run.coins
+  show('play')
+}
+
+/** Rewarded ad: this level's coins once more. */
+async function doubleCoins(): Promise<void> {
+  if (adRunning || doubled || !run.won) return
+  adRunning = true
+  let watched = false
+  try { watched = await platform.rewarded(adHooks) } finally { adRunning = false }
+  if (watched) { doubled = true; save.coins += run.coins; writeSave(save); sound.win() }
+  show('won')
 }
 
 screenEl.addEventListener('click', (e) => onAction(e))
 hud.addEventListener('click', (e) => onAction(e))
 function onAction(e: Event): void {
+  if (adRunning) return
   const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
-  if (!el) return
+  // a tap anywhere on the death card (not on a button) is a retry, once the card has been up a moment
+  if (!el) { if (screen === 'dead' && deadFor > 1.3) void startLevel(levelIdx); return }
   e.stopPropagation()
   sound.unlock()
   sound.click()
@@ -198,7 +250,10 @@ function onAction(e: Event): void {
     case 'settings': settingsBack = screen === 'pause' ? 'pause' : 'title'; show('settings'); break
     case 'back': if (screen === 'shop' && shopBack === 'won') newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show(screen === 'settings' ? settingsBack : 'title'); break
     case 'sound': save.sound = !save.sound; sound.setEnabled(save.sound); writeSave(save); show('settings'); break
-    case 'reset': save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.seenRotten = false; writeSave(save); show('settings'); break
+    case 'reset':
+      if (!resetArmed) { resetArmed = true; show('settings'); break }
+      resetArmed = false
+      save.unlocked = 0; save.wood = 0; save.coins = 0; save.gear = { axe: 0, helmet: 0, boots: 0 }; save.seenRotten = false; writeSave(save); show('settings'); break
     case 'shop': shopBack = screen === 'won' ? 'won' : 'title'; show('shop'); break
     case 'buy': {
       const left = buy(save.gear, el.dataset.item as Item, save.coins)
@@ -209,6 +264,8 @@ function onAction(e: Event): void {
     case 'pause': if (screen === 'play') show('pause'); break
     case 'resume': show('play'); break
     case 'retry': void startLevel(levelIdx); break
+    case 'revive': void secondChance(); break
+    case 'double': void doubleCoins(); break
     case 'next': void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)); break
     case 'menu': newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show('title'); break
   }
@@ -220,7 +277,8 @@ canvas.addEventListener('pointerdown', (e) => {
   sound.unlock()
   canvas.setPointerCapture(e.pointerId)
   down = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false }
-  if (screen === 'dead' && deadFor > 0.35) void startLevel(levelIdx)
+  if (adRunning) return
+  if (screen === 'dead' && deadFor > 1.3) void startLevel(levelIdx)
 })
 canvas.addEventListener('pointermove', (e) => {
   if (!down || down.id !== e.pointerId || down.swiped || screen !== 'play') return
@@ -242,7 +300,8 @@ window.addEventListener('keydown', (e) => {
   const k = e.key
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End'].includes(k) && !(e.target as HTMLElement).closest('button')) e.preventDefault()
   if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
-  if (screen === 'dead' && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
+  if (adRunning) return
+  if (screen === 'dead' && deadFor > 1.3 && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
   if (screen !== 'play') return
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
   else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
@@ -294,12 +353,14 @@ function frame(now: number): void {
       save.seenRotten = run.seenRotten
       writeSave(save)
       platform.happytime()
+      doubled = false
       show('won')
       if (bot) setTimeout(() => void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)), 600)
     } else if (run.dead) {
       save.seenRotten = run.seenRotten
       writeSave(save)
       screen = 'dead'
+      platform.gameplayStop()
       deadFor = 0
       setTimeout(() => { if (screen === 'dead') show('dead') }, 900)
     }
@@ -326,7 +387,7 @@ function updateHud(): void {
   if (hint) {
     hint.hidden = !run.hint
     if (run.hint) {
-      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : run.hint === 'slide' ? 'arrowBigDown' : 'moveHorizontal')} ${t(`hint.${run.hint}`)}`
+      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : run.hint === 'slide' ? 'arrowBigDown' : 'moveHorizontal')} ${t(`${keyboard ? 'hintkey' : 'hint'}.${run.hint}`)}`
       if (hint.dataset.k !== run.hint) { hint.innerHTML = html; hint.dataset.k = run.hint }
     }
   }
