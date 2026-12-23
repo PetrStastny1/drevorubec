@@ -3,7 +3,7 @@ import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
-  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
+  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng } from '../logic/levels.ts'
@@ -27,6 +27,26 @@ const spillLanes = (lanes: number) => {
 }
 
 const BEES = 28
+
+/** Four little yellow stars that circle a dazed head. */
+function dizzyStars(): Group {
+  const shape = new Outline()
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.035 : 0.08
+    if (i) shape.lineTo(Math.sin(a) * r, Math.cos(a) * r); else shape.moveTo(0, r)
+  }
+  const geo = new ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: false }).translate(0, 0, -0.01)
+  const mat = new MeshBasicMaterial({ color: '#ffd23f' })
+  const g = new Group()
+  for (let i = 0; i < 4; i++) {
+    const st = new Mesh(geo, mat)
+    const a = (i / 4) * Math.PI * 2
+    st.position.set(Math.cos(a) * 0.3, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.3)
+    st.rotation.y = -a
+    g.add(st)
+  }
+  return g
+}
 
 /** Cartoon bees for the close-up: a striped yellow-and-black body with a black head and sting, and a pair of see-through wings. */
 function beeSwarm(n: number): { body: InstancedMesh; wings: InstancedMesh } {
@@ -183,6 +203,7 @@ export class World {
   /** Slowed time since the run ended, and the bees that come for him. */
   private deathT = 0
   private replayT = 0
+  private dizzy: Group | null = null
   private rotMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
   private deathSwarm: { body: InstancedMesh; wings: InstancedMesh } | null = null
   private fill = new DirectionalLight('#fff4e6', 0.6)
@@ -993,7 +1014,15 @@ export class World {
         m.root.position.y = Math.max(-40, (run.dead === 'rot' ? -0.35 : Math.min(run.py, -0.2)) - (run.dead === 'rot' ? 1.6 : 3.2) * d * d)
       }
       // knocked back off what he ran into, so he lands in front of it, not on it
-      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
+      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill' || run.dead === 'ironrun') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
+      // knocked silly: stars round his head
+      if (run.dead === 'ironrun' || run.dead === 'iron' || run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing') {
+        if (!this.dizzy) { this.dizzy = dizzyStars(); this.level.add(this.dizzy) }
+        const head = this.man.root.getObjectByName('mixamorigHead')
+        if (head) head.getWorldPosition(this.dizzy.position)
+        this.dizzy.position.y += 0.32
+        this.dizzy.rotation.y = this.time * 5
+      }
       // the tree: a beat with his arms up, then flat as a pancake under the trunk
       if (run.dead === 'tree') {
         const k = Math.min(1, Math.max(0, (d - 0.12) / 0.08))
@@ -1030,6 +1059,7 @@ export class World {
       this.deathT = 0
       m.root.scale.set(1, 1, 1)
       if (this.deathSwarm) { this.level.remove(this.deathSwarm.body, this.deathSwarm.wings); this.deathSwarm = null }
+      if (this.dizzy) { this.level.remove(this.dizzy); this.dizzy = null }
     }
 
     // obstacles
@@ -1216,7 +1246,7 @@ export class World {
         off = why === 'gap' ? new Vector3(3.7 - h.x, 0.15 - h.y, -0.8) : new Vector3(0.8, 1.5 - h.y, 3.3)
         at = why === 'gap' ? new Vector3(0, 0.5, 0.15) : new Vector3(0, 0.9, 0)
       } else if (why === 'tree' || why === 'spill' || why === 'swing') { off = new Vector3(2.4, 1.5, 1.8); at = new Vector3(0, 0.45, 0.2) }
-      else if (why === 'iron' || why === 'ironrun') { off = new Vector3(0.7, 1.55, 2.1); at = new Vector3(0, 1.3, 0) }
+      else if (why === 'iron') { off = new Vector3(1.3, 1.6, 2.2); at = new Vector3(0, 1.2, 0) }
       else { off = new Vector3(-1.5, 2.0, 2.5); at = new Vector3(0, 0.8, 0) }
       target = h.clone().add(why === 'gap' || why === 'rot' ? off : off.multiplyScalar(push))
       look = h.clone().add(at)

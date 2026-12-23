@@ -241,8 +241,8 @@ export async function loadLumberjack(): Promise<() => Man> {
       die(why) {
         swingLeft = 0
         // the tree: arms up over his head (the cheer's raised fists, held), then the renderer flattens him
-        const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' || why === 'branch' || why === 'pile' ? 'knock'
-          : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' || why === 'ironrun' ? 'stun' : 'trip'
+        const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' || why === 'branch' || why === 'pile' || why === 'ironrun' ? 'knock'
+          : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' ? 'stun' : 'trip'
         const a = deaths[k]!
         a.reset(); a.timeScale = k === 'trip' ? 2.3 : k === 'stun' ? 1.3 : k === 'cover' ? 0.15 : k === 'knock' ? 1.1 : 1.2
         if (k === 'cover') a.time = 1.25
