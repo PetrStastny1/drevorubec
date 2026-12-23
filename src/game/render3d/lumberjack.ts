@@ -84,7 +84,8 @@ export async function loadLumberjack(): Promise<() => Man> {
   const clip = (name: string) => clips.get(name)!
   const run = clip('Running'), runFast = clip('RunFast')
   // straight into the downswing (the wind-up would make a tap feel late): the blade lands about a tenth of a second in
-  const CHOP = fit('chopcut', [3.8, 4.6])
+  // arm raised high overhead, then the blow; the axe meets the log at about 4.3 s
+const CHOP = fit('chopcut', [3.62, 4.5])
   const chop = cut(clip('Charged_Axe_Chop'), 'chop', CHOP[0]!, CHOP[1]!)
   const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.55, 1.35)
   // from the take-off, without the crouch before it
@@ -198,7 +199,7 @@ export async function loadLumberjack(): Promise<() => Man> {
     let swingLeft = 0, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
-    const SWING = fit('swing', [0.36])[0]!
+    const SWING = fit('swing', [0.42])[0]!
     // between chops he carries the axe upright in his fist, head up beside his shoulder, whatever his arm does;
     // in a chop it rides the hand as the clip swings it (?carry=out,up,forward,edgeTurn)
     const CARRY = fit('carry', [0.45, 1, 0.35, 0])
@@ -297,9 +298,9 @@ export async function loadLumberjack(): Promise<() => Man> {
         speedNow = speed
         for (const a of legs()) a.timeScale = speed / (fast ? 10 : 7)
       },
-      swing() {
+      swing(dur) {
         const spinNow = chopN++ % 5 === 4
-        swingLeft = SWING * (spinNow ? 1.6 : 1)
+        swingLeft = (dur ?? SWING) * (spinNow ? 1.6 : 1)
         legs()[1]!.fadeOut(0.04)
         const a = spinNow ? spinUp : chopUp, other = spinNow ? chopUp : spinUp
         if (other.isRunning()) other.fadeOut(0.04)

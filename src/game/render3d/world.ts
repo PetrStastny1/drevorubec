@@ -136,6 +136,9 @@ export class World {
   private mist: Mesh[] = []
   private leaves: Mesh[] = []
   private time = 0
+  /** Per obstacle: how long after the chop the axe lands on that log; blows still to land. */
+  private chopLead: number[] = []
+  private chopAt: { at: number; streak: number }[] = []
   private coins: InstancedMesh | null = null
   private coinM = new Matrix4()
   private coinQ = new Quaternion()
@@ -469,6 +472,8 @@ export class World {
     this.level = new Group()
     this.scene.add(this.level)
     this.views = []
+    this.chopLead = []
+    this.chopAt = []
     for (const c of this.chips) this.scene.remove(c.mesh)
     this.chips = []
     const lv = run.level
@@ -967,7 +972,13 @@ export class World {
         })
         mesh.instanceMatrix.needsUpdate = true
       }
-      if (e === 'swing') this.man.swing()
+      if (e === 'swing') {
+        // the axe goes up, then comes down on the log as he reaches it: the swing is timed to the log it chops
+        const k = run.obs.findIndex((s) => s.ob.kind === 'log' && s.done && s.t0 === run.t)
+        const lead = k < 0 ? 0.3 : Math.max(0.1, Math.min(0.3, (run.obs[k]!.ob.z - run.pz - 0.8) / run.level.speed))
+        if (k >= 0) this.chopLead[k] = lead
+        this.man.swing(lead / 0.72)
+      }
       if (e === 'jump') this.man.jump()
       if (e === 'land') this.man.land()
       if (e === 'die') { this.man.die(run.dead ?? undefined); this.shake = 0.35 }
@@ -975,14 +986,20 @@ export class World {
       if (e === 'win') { const c = (this.man as Man & { cheer?: () => void }).cheer; if (c) c(); else this.man.idle() }
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
-      if (e === 'chop') {
+      if (e === 'chop') this.chopAt.push({ at: this.time + (Math.max(0, ...run.obs.map((s, i) => (s.done && s.t0 === run.t ? this.chopLead[i] ?? 0 : 0)))), streak: run.chopStreak })
+    }
+    // the blow lands: chips fly when the axe meets the log, not when it starts to rise
+    const due = this.chopAt.filter((c) => c.at <= this.time)
+    this.chopAt = this.chopAt.filter((c) => c.at > this.time)
+    for (const c of due) {
+      {
         // the axe bites: chips and dark bark fly, a puff of sawdust, a jolt and a little camera punch; bigger in a streak
         const at = new Vector3(X(run.px), 0.6, run.pz + 1.2)
-        const more = 1 + Math.min(4, run.chopStreak) * 0.25
+        const more = 1 + Math.min(4, c.streak) * 0.25
         this.burst(at, Math.round(24 * more), this.mats.chip, 1.1 * more)
         this.burst(at, Math.round(10 * more), this.mats.chipDark, 0.9)
         this.burst(at, 12, this.mats.dust, 0.5)
-        this.shake = Math.max(this.shake, 0.12 + 0.03 * Math.min(4, run.chopStreak))
+        this.shake = Math.max(this.shake, 0.12 + 0.03 * Math.min(4, c.streak))
         this.punch = 1
         this.man.bite()
       }
@@ -1068,7 +1085,7 @@ export class World {
       if (!v) return
       const o = s.ob
       if ((o.kind === 'log') && s.done) {
-        const k = t - s.t0
+        const k = Math.max(0, t - s.t0 - (this.chopLead[i] ?? 0))
         v.parts.forEach((p, j) => {
           const sx = j === 0 ? -1 : 1
           p.position.set(X(sx * (HALF / 2 + k * 6.5)), 0.38 + k * 5.5 - k * k * 13, k * 3)

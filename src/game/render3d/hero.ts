@@ -8,7 +8,8 @@ export interface Man {
   root: Group
   update(dt: number): void
   run(speed: number): void
-  swing(): void
+  /** A chop; dur: seconds the whole swing takes (the axe lands about 70 % of the way through). */
+  swing(dur?: number): void
   jump(): void
   land(): void
   /** The end of a run, played as a comic fall that fits what got him. */
