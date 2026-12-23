@@ -58,11 +58,8 @@
   "shop": "Shop",
   "maxed": "Maxed",
   "item.axe": "Axe",
-  "item.axe.does": "Longer reach, chop sooner",
   "item.helmet": "Helmet",
-  "item.helmet.does": "Takes a knock from a log or a tree",
   "item.boots": "Boots",
-  "item.boots.does": "Higher jump, quicker dodge",
   "die.spill": "A log rolled right under your feet",
   "hint.slide": "Swipe down to slide under",
   "help.slide": "Swipe down: slide",
@@ -134,5 +131,13 @@
   "die.ironrun": "You ran into the iron log",
   "tip.ironrun": "Jump the dark iron log: swipe up.",
   "tipkey.ironrun": "Jump the dark iron log: up arrow.",
-  "help.coins": "Every chopped log pays coins, chops in a row pay more"
+  "help.coins": "Every chopped log pays coins, chops in a row pay more",
+  "set.1": "Professional",
+  "set.2": "Master Lumberjack",
+  "item.axe.1": "Composite handle and a wider edge: reaches further",
+  "item.axe.2": "Forged edge, dark wood, gold details: reaches furthest",
+  "item.helmet.1": "Forestry helmet with ear defenders: takes 1 knock",
+  "item.helmet.2": "Dark green with gold trim: takes 2 knocks",
+  "item.boots.1": "Reinforced toe, chunky sole: higher jump, quicker dodge",
+  "item.boots.2": "Premium forestry boots: highest jump, quickest dodge"
 }

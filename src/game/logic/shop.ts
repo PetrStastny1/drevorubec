@@ -1,14 +1,14 @@
-// The shop: coins buy three upgrades, three steps each. Pure rules, no storage.
+// The shop: coins buy three pieces of gear, each in two sets (Professional, then Master Lumberjack), bought one piece at a time. Pure rules, no storage.
 import type { Gear } from './run.ts'
 
 export type Item = keyof Gear
 export const ITEMS: Item[] = ['axe', 'helmet', 'boots']
-export const MAX_STEP = 3
-/** Price of the next step (1..3) of each item. */
-const PRICES: Record<Item, [number, number, number]> = {
-  axe: [40, 120, 300],
-  helmet: [60, 160, 360],
-  boots: [40, 120, 300],
+export const MAX_STEP = 2
+/** Price of the next step (1 Professional, 2 Master) of each item. */
+const PRICES: Record<Item, [number, number]> = {
+  axe: [80, 320],
+  helmet: [100, 380],
+  boots: [80, 320],
 }
 
 /** Price of the next step, or null when the item is at its top step. */

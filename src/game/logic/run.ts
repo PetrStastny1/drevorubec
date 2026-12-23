@@ -25,7 +25,7 @@ export const BRANCH_LOW = 1.15, BRANCH_HIGH = 2.5, DROP_TIME = 0.22
 /** Swinging log: pivot height, rope length, swing amplitude (rad) and period (s). */
 export const SWING_PIVOT = 4.6, SWING_ROPE = 3.9, SWING_AMP = 1.05, SWING_PERIOD = 3
 
-/** Bought upgrades, 0..3 each: the axe reaches further, the helmet takes knocks, the boots jump and side-step better. */
+/** Bought gear, 0..2 each (none, Professional, Master): the axe reaches further, the helmet takes knocks, the boots jump and side-step better. */
 export interface Gear { axe: number; helmet: number; boots: number }
 export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0 }
 
@@ -132,7 +132,7 @@ export function dropUnder(s: ObState, t: number): number {
   return BRANCH_HIGH + (BRANCH_LOW - BRANCH_HIGH) * k * k
 }
 
-export const jumpV = (run: Run) => JUMP_V + 0.35 * run.gear.boots
+export const jumpV = (run: Run) => JUMP_V + 0.5 * run.gear.boots
 
 function jump(run: Run): void {
   run.vy = jumpV(run)
@@ -215,7 +215,7 @@ function move(run: Run, dt: number): void {
   const speed = run.pz >= run.stopAtZ - 0.01 ? 0 : run.level.speed
   run.pz = Math.min(run.pz + speed * dt, Math.max(run.stopAtZ, run.pz))
   const targetX = run.veering ? -4.8 : run.lane * LANE_W
-  const maxDx = (run.veering ? 6 : 14 + 3 * run.gear.boots) * dt
+  const maxDx = (run.veering ? 6 : 14 + 4.5 * run.gear.boots) * dt
   run.px += clamp(targetX - run.px, -maxDx, maxDx)
   const wasAir = run.py > 0.001
   run.vy -= GRAVITY * dt
@@ -259,7 +259,7 @@ function tryChop(run: Run): boolean {
     const o = s.ob
     const dz = o.z - run.pz
     let reachable = false
-    const reach = REACH + 0.45 * run.gear.axe
+    const reach = REACH + 0.65 * run.gear.axe
     if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive') reachable = dz > 0.2 && dz < reach
     if (o.kind === 'bait') reachable = dz > 0.2 && dz < reach + 0.5 && Math.abs(baitX(o) - run.px) < 2
     if (reachable && dz < bestDz) { best = s; bestDz = dz }

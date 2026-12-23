@@ -14,7 +14,7 @@ export interface Man {
   idle(): void
   /** The axe, hidden for the iron log gag. */
   axe: Object3D
-  /** Shows the bought upgrades: helmet, axe head and boots by their step (0..3). */
+  /** Shows the bought gear by its step: 0 basic, 1 Professional (orange), 2 Master Lumberjack (green and gold). */
   dress(gear: { axe: number; helmet: number; boots: number }): void
   /** Puts on a shirt (and its trousers). */
   wear(shirt: string, pants: string): void
@@ -30,13 +30,13 @@ function checkTexture(base: string): CanvasTexture {
   c.width = c.height = 32
   const g = c.getContext('2d')!
   const b = new Color(base)
-  const mid = b.clone().multiplyScalar(0.42).getStyle()
+  const mid = b.clone().multiplyScalar(0.62).getStyle()
   g.fillStyle = b.getStyle()
   g.fillRect(0, 0, 32, 32)
   g.fillStyle = mid
   g.fillRect(16, 0, 16, 32)
   g.fillRect(0, 16, 32, 16)
-  g.fillStyle = b.clone().multiplyScalar(0.12).getStyle()
+  g.fillStyle = b.clone().multiplyScalar(0.2).getStyle()
   g.fillRect(16, 16, 16, 16)
   const t = new CanvasTexture(c)
   t.magFilter = NearestFilter
@@ -56,7 +56,7 @@ export function makeHero(): Man {
   const beardM = lambert('#b5561e')
   const browM = lambert('#6e3414')
   const eyeM = lambert('#2a1a14')
-  const shirtTex = checkTexture('#c0211a')
+  const shirtTex = checkTexture('#d42a1e')
   const shirt = lambert('#ffffff', { map: shirtTex })
   const pants = lambert('#26385c')
   const belt = lambert('#3b2416')
@@ -67,6 +67,13 @@ export function makeHero(): Man {
   const handleM = lambert('#d08a32')
   const steel = lambert('#6f757c')
   const edgeM = lambert('#eef2f4')
+  // the two gear sets share shapes and change materials: Professional (orange on dark grey), Master (green, dark wood, gold)
+  const accentM = lambert('#f07a14')
+  const shellM = lambert('#f07a14')
+  const trimM = lambert('#e0a92a')
+  const cupM = lambert('#2c2c30')
+  const toeM = lambert('#3a3a3e')
+  const cuffM = lambert('#3a3a3e')
 
   const box = (parent: Object3D, w: number, h: number, d: number, m: Material, x = 0, y = 0, z = 0, geo?: BufferGeometry): Mesh => {
     const mesh = new Mesh(geo ?? new BoxGeometry(w, h, d), m)
@@ -100,7 +107,17 @@ export function makeHero(): Man {
     box(boot, 0.27, 0.13, 0.2, bootM, 0, -0.12, 0.17)
     box(boot, 0.29, 0.05, 0.46, soleM, 0, -0.19, 0.08)
     box(boot, 0.3, 0.05, 0.27, bootM, 0, 0.02, 0)
-    return { thigh, knee, boot }
+    // work-boot details for the bought sets: toe cap, chunky tread, laces, a cuff and a pull tab
+    const extra = new Group()
+    boot.add(extra)
+    box(extra, 0.285, 0.12, 0.13, toeM, 0, -0.12, 0.25)
+    box(extra, 0.31, 0.09, 0.5, soleM, 0, -0.205, 0.08)
+    for (let i = 0; i < 4; i++) box(extra, 0.31, 0.04, 0.05, soleM, 0, -0.26, -0.13 + i * 0.12)
+    for (let i = 0; i < 3; i++) box(extra, 0.15, 0.025, 0.03, trimM, 0, -0.03 + i * 0.05 - 0.1, 0.133)
+    box(extra, 0.31, 0.07, 0.28, cuffM, 0, 0.04, 0)
+    box(extra, 0.06, 0.08, 0.03, trimM, 0, 0.1, -0.13)
+    extra.visible = false
+    return { thigh, knee, boot, extra }
   }
   const legL = leg(1), legR = leg(-1)
 
@@ -144,6 +161,21 @@ export function makeHero(): Man {
   const dome = box(hat, 0, 0, 0, hatM, 0, 0.02, 0, new SphereGeometry(0.21, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2))
   dome.scale.set(1, 0.85, 1.05)
   box(hat, 0.05, 0.05, 0.36, hatM, 0, 0.19, 0)
+  // the forestry helmet of the bought sets: a taller shell, a short brim, a ridge, ear defenders on arms
+  const helmet = new Group()
+  hatSlot.add(helmet)
+  const shell = box(helmet, 0, 0, 0, shellM, 0, -0.02, 0, new SphereGeometry(0.25, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2))
+  shell.scale.set(1, 0.95, 1.08)
+  box(helmet, 0, 0, 0, trimM, 0, -0.03, 0.02, new CylinderGeometry(0.28, 0.29, 0.035, 10))
+  box(helmet, 0.07, 0.07, 0.42, trimM, 0, 0.2, 0)
+  for (const sd of [-1, 1]) {
+    box(helmet, 0.035, 0.2, 0.05, cupM, sd * 0.255, -0.13, 0)
+    const cup = box(helmet, 0, 0, 0, shellM, sd * 0.265, -0.24, 0, new CylinderGeometry(0.085, 0.085, 0.07, 8))
+    cup.rotation.z = Math.PI / 2
+    const pad = box(helmet, 0, 0, 0, cupM, sd * 0.235, -0.24, 0, new CylinderGeometry(0.075, 0.075, 0.04, 8))
+    pad.rotation.z = Math.PI / 2
+  }
+  helmet.visible = false
 
   // arms: big shoulders, rolled sleeves, fists; the right hand holds the axe
   const arm = (side: number) => {
@@ -168,12 +200,18 @@ export function makeHero(): Man {
   const axe = new Group()
   armR.hand.add(axe)
   // a broad felling axe: a long light handle and a wide, flared blade with a curved bright edge
-  box(axe, 0.065, 0.9, 0.065, handleM, 0, 0.33, 0)
+  const handle = box(axe, 0.065, 0.9, 0.065, handleM, 0, 0.33, 0)
   box(axe, 0.08, 0.06, 0.08, handleM, 0, -0.1, 0)
+  // set details: grip bands at the end, a collar under the head
+  const axeExtra = new Group()
+  axe.add(axeExtra)
+  for (let i = 0; i < 3; i++) box(axeExtra, 0.085, 0.07, 0.085, accentM, 0, -0.06 + i * 0.09, 0)
+  box(axeExtra, 0.09, 0.08, 0.09, accentM, 0, 0.6, 0)
   const axeHead = new Group()
   axeHead.position.y = 0.7
   axe.add(axeHead)
   box(axeHead, 0.1, 0.16, 0.1, steel, 0, 0, -0.01)
+  const cheek = box(axeHead, 0.11, 0.08, 0.05, accentM, 0, 0.02, 0.07)
   const blade = new Shape()
   blade.moveTo(0.04, 0.07)
   blade.lineTo(0.16, 0.06)
@@ -202,7 +240,7 @@ export function makeHero(): Man {
   const ORDER: Chop[] = ['slash', 'overhead', 'jab', 'slash', 'jab', 'overhead', 'spin']
   let chopN = 0, chop: Chop = 'slash'
   let dieT = 0, slideOn = false, slideK = 0, time = 0
-  let bonkT = -1, bonkLast = false
+  let bonkT = -1, bonkLast = false, helmetStep = 0
   const ease = (k: number) => k * k * (3 - 2 * k)
   const lerp = (a: number, b: number, k: number) => a + (b - a) * k
   /** Three keys over the swing: wind up, strike, follow through, eased in between. */
@@ -319,9 +357,15 @@ export function makeHero(): Man {
       if (bonkT >= 0) {
         bonkT += dt
         const k = bonkT
-        hat.position.set(hatHome.x, hatHome.y + k * 3.2 - k * k * 6, hatHome.z - k * 0.8)
-        hat.rotation.set(-k * 9, 0, k * 4)
-        if (bonkT > 0.6) { bonkT = -1; hat.position.copy(hatHome); hat.rotation.set(0, 0, 0); if (bonkLast) hatM.color.set('#e2b02c') }
+        const worn = helmetStep > 0 ? helmet : hat
+        worn.position.set(hatHome.x, hatHome.y + k * 3.2 - k * k * 6, hatHome.z - k * 0.8)
+        worn.rotation.set(-k * 9, 0, k * 4)
+        if (bonkT > 0.6) {
+          bonkT = -1
+          worn.position.copy(hatHome)
+          worn.rotation.set(0, 0, 0)
+          if (bonkLast && helmetStep > 0) { helmet.visible = false; hat.visible = true }
+        }
       }
     },
     run(speed) { runSpeed = speed },
@@ -332,13 +376,26 @@ export function makeHero(): Man {
     idle() { mode = 'idle'; swingT = -1 },
     dress(g) {
       bonkT = -1
-      hat.position.copy(hatHome)
-      hat.rotation.set(0, 0, 0)
-      // no helmet: the yellow hat; a helmet: a harder, brighter shell by its step
-      hatM.color.set(['#e2b02c', '#f28c1a', '#d8372a', '#f4f1e6'][g.helmet]!)
-      steel.color.set(['#6f757c', '#4f78b8', '#2f3338', '#d9a52a'][g.axe]!)
-      axeHead.scale.setScalar(1 + 0.12 * g.axe)
-      bootM.color.set(['#7a4a26', '#6a3e1e', '#2f5d2f', '#b8862e'][g.boots]!)
+      for (const h of [hat, helmet]) { h.position.copy(hatHome); h.rotation.set(0, 0, 0) }
+      helmetStep = g.helmet
+      // helmet: the yellow hat, then the orange forestry helmet, then dark green with gold trim
+      hat.visible = g.helmet === 0
+      helmet.visible = g.helmet > 0
+      shellM.color.set(g.helmet === 2 ? '#3f6b34' : '#f07a14')
+      trimM.color.set(g.helmet === 2 || g.boots === 2 ? '#e0a92a' : '#f07a14')
+      cupM.color.set('#2c2c30')
+      // axe: the broad axe; a composite handle with orange grip and a wider edge; forged, dark wood and gold
+      axeExtra.visible = cheek.visible = g.axe > 0
+      handleM.color.set(['#d08a32', '#3a3a3e', '#6e3b1e'][g.axe]!)
+      accentM.color.set(g.axe === 2 ? '#e0a92a' : '#f07a14')
+      steel.color.set(['#6f757c', '#55595f', '#44474c'][g.axe]!)
+      axeHead.scale.set(1 + 0.12 * g.axe, 1 + 0.1 * g.axe, 1 + 0.16 * g.axe)
+      handle.scale.set(1 + 0.15 * g.axe, 1, 1 + 0.15 * g.axe)
+      // boots: plain brown; brown with a grey toe cap and orange laces; green with brown caps and gold laces
+      for (const l of [legL, legR]) l.extra.visible = g.boots > 0
+      bootM.color.set(['#7a4a26', '#7a4a26', '#3f6b34'][g.boots]!)
+      toeM.color.set(g.boots === 2 ? '#6e3b1e' : '#3a3a3e')
+      cuffM.color.set(g.boots === 2 ? '#5a3418' : '#3a3a3e')
     },
     wear(shirtColor, pantsColor) {
       const old = shirt.map

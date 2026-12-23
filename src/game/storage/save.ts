@@ -13,7 +13,7 @@ export interface Save {
 const KEY = 'drevorubec.save.v1'
 const fresh = (): Save => ({ v: 1, unlocked: 0, wood: 0, coins: 0, gear: { axe: 0, helmet: 0, boots: 0 }, sound: true, seenRotten: false,
   stars: [], outfits: ['red'], outfit: 'red', dailyLast: null, dailyStreak: 0 })
-const step = (n: unknown) => Math.max(0, Math.min(3, Number(n) | 0))
+const step = (n: unknown) => Math.max(0, Math.min(2, Number(n) | 0))
 
 export function loadSave(): Save {
   try {

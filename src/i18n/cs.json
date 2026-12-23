@@ -58,11 +58,8 @@
   "shop": "Obchod",
   "maxed": "Nejlepší",
   "item.axe": "Sekera",
-  "item.axe.does": "Dosekne dál, sekáš dřív",
   "item.helmet": "Přilba",
-  "item.helmet.does": "Vydrží ránu kmenem nebo stromem",
   "item.boots": "Boty",
-  "item.boots.does": "Vyšší skok a rychlejší úhyb",
   "die.spill": "Poleno se skutálelo přímo pod nohy",
   "hint.slide": "Přejeď dolů a podklouzni",
   "help.slide": "Přejetí dolů: podklouzni",
@@ -134,5 +131,13 @@
   "die.ironrun": "Narazil jsi do železného kmene",
   "tip.ironrun": "Tmavý železný kmen přeskoč: přejeď nahoru.",
   "tipkey.ironrun": "Tmavý železný kmen přeskoč: šipka nahoru.",
-  "help.coins": "Každý rozseknutý kmen = mince, sekání v řadě dá víc"
+  "help.coins": "Každý rozseknutý kmen = mince, sekání v řadě dá víc",
+  "set.1": "Profesionál",
+  "set.2": "Mistr dřevorubec",
+  "item.axe.1": "Kompozitové topůrko a širší ostří: dosáhne dál",
+  "item.axe.2": "Kované ostří, tmavé dřevo, zlaté detaily: dosáhne nejdál",
+  "item.helmet.1": "Lesnická helma s chrániči sluchu: vydrží 1 ránu",
+  "item.helmet.2": "Tmavě zelená se zlatým lemem: vydrží 2 rány",
+  "item.boots.1": "Zesílená špička a hrubá podrážka: vyšší skok, rychlejší úhyb",
+  "item.boots.2": "Prémiová lesnická obuv: nejvyšší skok a nejrychlejší úhyb"
 }

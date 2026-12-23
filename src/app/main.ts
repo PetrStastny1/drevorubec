@@ -140,7 +140,9 @@ function show(next: Screen): void {
         const btn = price === null
           ? `<span class="maxed">${icon('check')} ${t('maxed')}</span>`
           : `<button class="btn small buy" data-act="buy" data-item="${it}" ${save.coins < price ? 'disabled' : ''}>${icon('coins')} ${price}</button>`
-        return `<div class="item"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${t(`item.${it}`)}</b><small>${t(`item.${it}.does`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
+        const step = save.gear[it]
+        const shown = price === null ? step : step + 1
+        return `<div class="item set${shown}"><span class="pic">${icon(ITEM_ICON[it])}</span><div class="what"><b>${t(`item.${it}`)} · ${t(`set.${shown}`)}</b><small>${t(`item.${it}.${shown}`)}</small><span class="pips">${pips}</span></div>${btn}</div>`
       }).join('')
       const shirtRows = OUTFITS.map((o) => {
         const owned = save.outfits.includes(o.id)

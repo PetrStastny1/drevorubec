@@ -123,3 +123,5 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 .pop .icon { width: 1.1em; height: 1.1em; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 10px) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } to { opacity: 0; transform: translate(-50%, -70px) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
+.item.set1 .pic { background: #f07a14; }
+.item.set2 .pic { background: #3f6b34; color: #e0a92a; }

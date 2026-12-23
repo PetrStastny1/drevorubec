@@ -14,7 +14,7 @@ export function setLanguage(next: string | null): Lang {
 
 export const language = () => lang
 
-export function t(key: TextKey | `${'place' | 'die' | 'hint' | 'hintkey' | 'tip' | 'tipkey' | 'where' | 'when' | 'item' | 'stars'}.${string}`, params: Record<string, string | number> = {}): string {
+export function t(key: TextKey | `${'place' | 'die' | 'hint' | 'hintkey' | 'tip' | 'tipkey' | 'where' | 'when' | 'item' | 'stars' | 'set'}.${string}`, params: Record<string, string | number> = {}): string {
   const text = TABLES[lang][key] ?? TABLES.en[key] ?? key
   return text.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? ''))
 }

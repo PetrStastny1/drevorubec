@@ -83,7 +83,7 @@ test('a greedy jump for the lure coin comes down in the gap', () => {
 })
 
 test('the bot also finishes every level with full gear', () => {
-  const failed = levels().map((l, i) => [i + 1, playLevel(l, { axe: 3, helmet: 0, boots: 3 }).dead] as const).filter(([, d]) => d)
+  const failed = levels().map((l, i) => [i + 1, playLevel(l, { axe: 2, helmet: 0, boots: 2 }).dead] as const).filter(([, d]) => d)
   assert.deepEqual(failed, [])
 })
 
