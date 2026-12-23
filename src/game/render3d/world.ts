@@ -2,7 +2,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
-  PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
+  PerspectiveCamera, PlaneGeometry, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -110,7 +110,7 @@ function crownGeometry(kind: Crown): BufferGeometry {
 interface ObView {
   root: Group
   parts: Object3D[]
-  swarm?: Points
+  swarm?: Group
 }
 
 interface Chip { mesh: Mesh; v: Vector3; spin: Vector3; life: number }
@@ -859,19 +859,22 @@ export class World {
         const g = new Group()
         const post = new Mesh(new CylinderGeometry(0.05, 0.05, 1.6, 6), this.mats.post)
         post.position.y = 0.8
-        const hive = new Mesh(new SphereGeometry(0.34, 14, 12), this.mats.hive)
-        hive.scale.set(1, 1.25, 1)
-        hive.position.y = 1.35
-        const band = new Mesh(new CylinderGeometry(0.35, 0.35, 0.08, 14), this.mats.hiveBand)
-        band.position.y = 1.3
-        const drip = new Mesh(new SphereGeometry(0.12, 10, 8), this.mats.honey)
-        drip.position.set(0, 0.95, -0.15)
-        g.add(post, hive, band, drip)
+        // a little hive on the post, honey running down its front: the bait
+        const hive = new Mesh(this.kit.hive.geo, this.kit.hive.mat)
+        hive.scale.setScalar(0.85)
+        hive.position.y = 1.15
+        hive.rotation.y = Math.PI
+        hive.castShadow = true
+        const drip = new Mesh(new SphereGeometry(0.1, 10, 8).scale(1, 1.6, 1), this.mats.honey)
+        drip.position.set(0, 1.25, -0.36)
+        const pool = new Mesh(new CylinderGeometry(0.28, 0.32, 0.04, 14), this.mats.honey)
+        pool.position.set(0, 0.03, -0.2)
+        g.add(post, hive, drip, pool)
         g.position.x = X(baitX(o))
         root.add(g)
         parts.push(g)
-        const swarm = this.swarm(26)
-        swarm.position.set(X(baitX(o)), 1.4, 0)
+        const swarm = this.swarm(14)
+        swarm.position.set(X(baitX(o)), 2.15, 0)
         root.add(swarm)
         return { root, parts, swarm }
       }
@@ -891,10 +894,14 @@ export class World {
         body.position.y = -1.05
         body.castShadow = true
         hive.add(body)
+        // the rope it hangs by
+        const rope = new Mesh(new CylinderGeometry(0.03, 0.03, 0.5, 6), this.mats.post)
+        rope.position.y = 0.85
+        hive.add(rope)
         hive.position.y = 2.2
         root.add(hive)
         parts.push(hive)
-        const swarm = this.swarm(60)
+        const swarm = this.swarm(26)
         swarm.position.set(0, 2.2, -0.6)
         root.add(swarm)
         return { root, parts, swarm }
@@ -919,13 +926,37 @@ export class World {
     return g
   }
 
-  private swarm(n: number): Points {
-    const r = rng(n * 13)
-    const pos: number[] = []
-    for (let i = 0; i < n; i++) pos.push((r() - 0.5) * 1.4, (r() - 0.5) * 1.0, (r() - 0.5) * 1.4)
-    const geo = new BufferGeometry()
-    geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
-    return new Points(geo, new PointsMaterial({ color: '#1d1a12', size: 0.09 }))
+  /** A swarm of real little bees (the close-up's bees, drawn bigger) buzzing round the group's origin. */
+  private swarm(n: number): Group {
+    const g = new Group()
+    const b = beeSwarm(n)
+    g.add(b.body, b.wings)
+    g.userData.bees = b
+    g.userData.n = n
+    return g
+  }
+
+  /** Each bee on its own loop round the swarm's middle, nose along its path, wings a blur. */
+  private buzz(g: Group, spread: number): void {
+    const b = g.userData.bees as { body: InstancedMesh; wings: InstancedMesh }, n = g.userData.n as number
+    const bm = new Matrix4(), bq = new Quaternion(), wq = new Quaternion(), pos = new Vector3(), next = new Vector3(), size = new Vector3(2.2, 2.2, 2.2)
+    const flight = (i: number, t: number, out: Vector3) => {
+      const a = t * (2.4 + (i % 5) * 0.55) * (i % 2 ? 1 : -1) + i * 1.9, rad = spread * (0.35 + 0.3 * Math.abs(Math.sin(t * 1.3 + i)))
+      return out.set(Math.cos(a) * rad, spread * 0.45 * Math.sin(t * 2.7 + i * 0.7), Math.sin(a) * rad)
+    }
+    for (let i = 0; i < n; i++) {
+      flight(i, this.time, pos)
+      flight(i, this.time + 0.03, next)
+      bm.lookAt(next, pos, UP)
+      bq.setFromRotationMatrix(bm)
+      bm.compose(pos, bq, size)
+      b.body.setMatrixAt(i, bm)
+      wq.setFromAxisAngle(new Vector3(0, 0, 1), Math.sin(this.time * 90 + i) * 0.7)
+      bm.compose(pos.add(new Vector3(0, 0.08, 0).applyQuaternion(bq)), bq.multiply(wq), size)
+      b.wings.setMatrixAt(i, bm)
+    }
+    b.body.instanceMatrix.needsUpdate = true
+    b.wings.instanceMatrix.needsUpdate = true
   }
 
   private burst(at: Vector3, n: number, mat: Material, power: number): void {
@@ -1156,8 +1187,7 @@ export class World {
         for (const p of v.parts) p.rotation.x = Math.sin(this.time * 2 + o.z) * 0.01
       }
       if (v.swarm) {
-        v.swarm.rotation.y = this.time * 5
-        v.swarm.rotation.z = this.time * 2
+        if (v.swarm.visible && o.z - run.pz < 70 && o.z - run.pz > -10) this.buzz(v.swarm, o.kind === 'hive' ? 1.1 : 0.75)
         if (o.kind === 'bait' && s.done) {
           const k = Math.min(1, (t - s.t0) / 0.4)
           v.swarm.scale.setScalar(1 + k * 1.5)
