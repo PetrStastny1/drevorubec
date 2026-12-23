@@ -1,6 +1,6 @@
 // The treetop walkway, drawn with three.js. Reads the run, never changes it. Logic x is mirrored (three.js looks down +z with +x to the left).
 import {
-  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
+  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
@@ -23,6 +23,9 @@ const spillLanes = (lanes: number) => {
   const from = to === 0 ? (lanes & 4 ? 1 : -1) : 0
   return { to, from }
 }
+
+/** Mix of two colours, as a CSS hex string. */
+function mixColor(a: string, b: string, k: number): string { return '#' + new Color(a).lerp(new Color(b), k).getHexString() }
 
 /** One crown shape per kind of tree, about 2.5 units tall and 1 wide (instances scale it). */
 function crownGeometry(kind: Crown): BufferGeometry {
@@ -141,6 +144,9 @@ export class World {
   private themeKey = ''
   private theme: Theme = themeFor(0)
   private wasMenu = false
+  private clouds: InstancedMesh | null = null
+  private cloudSeeds: { x: number; y: number; z: number; s: number }[] = []
+  private birds: Mesh[] = []
   private punch = 0
   private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#c8231b', '#2f4a6b']
@@ -244,6 +250,40 @@ export class World {
       trunks.setMatrixAt(i, m)
     }
     this.env.add(crowns, trunks)
+
+    // rolling hills far out at both sides, so the land below has shape, not one flat floor
+    const hillGeo = new IcosahedronGeometry(1, 1)
+    const hills = new InstancedMesh(hillGeo, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), 40)
+    for (let i = 0; i < 40; i++) {
+      const side = i % 2 ? 1 : -1
+      const z = -60 + (i / 40) * 520 + r() * 20
+      const rad = 22 + r() * 30
+      m.compose(new Vector3(side * (60 + r() * 70), -34 + r() * 10, z), q.setFromAxisAngle(UP, r() * 6), new Vector3(rad * 1.4, rad * (0.55 + r() * 0.5), rad))
+      hills.setMatrixAt(i, m)
+      hills.setColorAt(i, col.set(th.crown === 'rock' ? th.crownColors[i % th.crownColors.length]! : mixColor(th.floor, th.crownColors[i % th.crownColors.length]!, 0.55)).multiplyScalar(0.8 + r() * 0.3))
+    }
+    this.env.add(hills)
+
+    // a few soft clouds drifting high up
+    const cloudGeo = mergeGeometries([new IcosahedronGeometry(1, 1), new IcosahedronGeometry(0.75, 1).translate(0.9, -0.15, 0.1), new IcosahedronGeometry(0.7, 1).translate(-0.85, -0.2, -0.1)])!
+    const cloudMat = new MeshLambertMaterial({ color: th.key.startsWith('night') ? '#5a6a9a' : '#ffffff', flatShading: true, emissive: th.key.startsWith('night') ? '#101830' : th.horizon, emissiveIntensity: 0.35, fog: false })
+    this.clouds = new InstancedMesh(cloudGeo, cloudMat, 14)
+    this.cloudSeeds = []
+    for (let i = 0; i < 14; i++) this.cloudSeeds.push({ x: (r() - 0.5) * 260, y: 34 + r() * 30, z: 40 + r() * 300, s: 5 + r() * 8 })
+    this.env.add(this.clouds)
+
+    // birds circling far off
+    const birdGeo = new BufferGeometry()
+    birdGeo.setAttribute('position', new Float32BufferAttribute([0, 0, 0, -0.6, 0.15, -0.2, 0, 0, 0.25, 0, 0, 0, 0.6, 0.15, -0.2, 0, 0, 0.25], 3))
+    birdGeo.computeVertexNormals()
+    this.birds = []
+    if (!th.key.startsWith('night'))
+      for (let i = 0; i < 5; i++) {
+        const b = new Mesh(birdGeo, new MeshBasicMaterial({ color: '#3a3330', side: DoubleSide }))
+        b.userData = { cx: (r() - 0.5) * 60, cy: 14 + r() * 10, cz: 60 + r() * 120, rr: 6 + r() * 10, ph: r() * 6 }
+        this.birds.push(b)
+        this.env.add(b)
+      }
 
     // what drifts near the camera
     this.drift = th.drift
@@ -495,6 +535,30 @@ export class World {
       deck.receiveShadow = true
       this.level.add(deck)
       side = -side
+    }
+
+    // leafy canopy right beside the path (rocks with moss in the gorge and canyon), so the walkway runs through green, not empty air
+    {
+      const th = this.theme
+      const rocky = th.crown === 'rock'
+      const geo = rocky ? new IcosahedronGeometry(1, 0) : new IcosahedronGeometry(1, 1)
+      const list: Matrix4[] = [], cols: Color[] = []
+      for (let z = zStart; z < zEnd; z += 1.7 + r() * 1.6) {
+        if (gaps.some((g) => z > g.z - 2 && z < g.z + g.len + 2) && r() < 0.6) continue
+        for (const side of [-1, 1]) {
+          if (r() < 0.25) continue
+          const x = side * (HALF + 1.4 + r() * 4.5)
+          const y = rocky ? -3 + r() * 2.5 : -2.6 + r() * 3.6
+          const sc = rocky ? 0.9 + r() * 1.6 : 1 + r() * 1.5
+          q.setFromAxisAngle(UP, r() * 6)
+          list.push(new Matrix4().compose(new Vector3(X(x), y, z), q, new Vector3(sc * 1.25, sc * (0.8 + r() * 0.3), sc)))
+          cols.push(new Color(rocky ? th.crownColors[Math.floor(r() * th.crownColors.length)]! : th.crownColors[Math.floor(r() * th.crownColors.length)]!).multiplyScalar(0.85 + r() * 0.35))
+        }
+      }
+      const canopy = new InstancedMesh(geo, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), list.length)
+      list.forEach((mm, i) => { canopy.setMatrixAt(i, mm); canopy.setColorAt(i, cols[i]!) })
+      canopy.receiveShadow = true
+      this.level.add(canopy)
     }
 
     // finish gate
@@ -938,6 +1002,21 @@ export class World {
 
     // leaves and mist drift
     const fall = this.drift === 'snow' ? 1.1 : this.drift === 'fireflies' ? 0 : this.drift === 'dust' ? 0.1 : 0.5
+    if (this.clouds) {
+      const cm = new Matrix4(), cq = new Quaternion()
+      this.cloudSeeds.forEach((c, i) => {
+        cm.compose(new Vector3(c.x + Math.sin(this.time * 0.02 + i) * 8, c.y, run.pz + c.z * 0.6 + 40), cq, new Vector3(c.s * 1.6, c.s * 0.7, c.s))
+        this.clouds!.setMatrixAt(i, cm)
+      })
+      this.clouds.instanceMatrix.needsUpdate = true
+    }
+    for (const b of this.birds) {
+      const u = b.userData as { cx: number; cy: number; cz: number; rr: number; ph: number }
+      const a = this.time * 0.35 + u.ph
+      b.position.set(u.cx + Math.cos(a) * u.rr, u.cy + Math.sin(this.time * 1.3 + u.ph) * 0.8, run.pz + u.cz + Math.sin(a) * u.rr)
+      b.rotation.set(0, -a, 0)
+      b.scale.set(1, 1 + Math.sin(this.time * 9 + u.ph) * 0.9, 1)
+    }
     for (const [i, l] of this.leaves.entries()) {
       l.position.x += Math.sin(this.time * 1.3 + i) * 0.5 * dt
       l.position.y -= fall * dt

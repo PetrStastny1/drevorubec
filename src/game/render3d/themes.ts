@@ -108,7 +108,17 @@ export const PLACE_COUNT = PLACES.length
 /** The look of level `index` (0-based): the place changes every level, the time of day every round of places. */
 export function themeFor(index: number): Theme {
   const place = PLACES[index % PLACES.length]!
-  return timeOfDay(place, Math.floor(index / PLACES.length) % 3)
+  const t = timeOfDay(place, Math.floor(index / PLACES.length) % 3)
+  // a livelier, slightly comic look: richer leaves and a little more sun
+  return { ...t, crownColors: t.crownColors.map((c) => saturate(c, 1.25)), sunPower: t.sunPower * 1.12 }
+}
+
+function saturate(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  const grey = (ch[0]! + ch[1]! + ch[2]!) / 3
+  const out = ch.map((v) => Math.max(0, Math.min(255, Math.round(grey + (v - grey) * k))))
+  return `#${((out[0]! << 16) | (out[1]! << 8) | out[2]!).toString(16).padStart(6, '0')}`
 }
 
 /** What the path itself is made of. Changes every level, out of step with the places, so the pairs keep changing too. */
