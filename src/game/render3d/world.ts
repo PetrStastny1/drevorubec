@@ -1024,8 +1024,8 @@ export class World {
       }
       if (e === 'swing') {
         // the axe goes up, then comes down on the log as he reaches it: the swing is timed to the log it chops
-        const k = run.obs.findIndex((s) => s.ob.kind === 'log' && s.done && s.t0 === run.t)
-        const lead = k < 0 ? 0.3 : Math.max(0.1, Math.min(0.3, (run.obs[k]!.ob.z - run.pz - 0.8) / run.level.speed))
+        const k = run.obs.findIndex((s, i) => s.ob.kind === 'log' && s.done && s.t0 > run.t - 0.1 && this.chopLead[i] === undefined)
+        const lead = k < 0 ? 0.3 : Math.max(0.12, Math.min(0.45, (run.obs[k]!.ob.z - run.pz - 1.0) / run.level.speed))
         if (k >= 0) this.chopLead[k] = lead
         this.man.swing(lead / 0.72)
       }
@@ -1036,7 +1036,7 @@ export class World {
       if (e === 'win') { const c = (this.man as Man & { cheer?: () => void }).cheer; if (c) c(); else this.man.idle() }
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
-      if (e === 'chop') this.chopAt.push({ at: this.time + (Math.max(0, ...run.obs.map((s, i) => (s.done && s.t0 === run.t ? this.chopLead[i] ?? 0 : 0)))), streak: run.chopStreak })
+      if (e === 'chop') this.chopAt.push({ at: this.time + (Math.max(0, ...run.obs.map((s, i) => (s.done && s.t0 > run.t - 0.1 ? this.chopLead[i] ?? 0 : 0)))), streak: run.chopStreak })
     }
     // the blow lands: chips fly when the axe meets the log, not when it starts to rise
     const due = this.chopAt.filter((c) => c.at <= this.time)

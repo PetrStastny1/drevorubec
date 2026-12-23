@@ -26,6 +26,9 @@ const save = loadSave()
 const all = levels()
 const params = new URLSearchParams(location.search)
 const testMode = params.has('test')
+/** ?test&step: the clock only moves when a capture script calls lj.advance(frames), for videos at true speed. */
+const stepped = testMode && params.has('step')
+let fakeNow = 0
 
 let world: World
 let run: Run
@@ -519,7 +522,7 @@ function frame(now: number): void {
     }
   } else world.render(run, frozen ? 0 : dt * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
   run.events.length = 0
-  requestAnimationFrame(frame)
+  if (!stepped) requestAnimationFrame(frame)
 }
 
 function updateHud(): void {
@@ -559,8 +562,8 @@ async function boot(): Promise<void> {
   $('#loading').remove()
   platform.loadingStop()
   show(bot ? 'play' : 'title')
-  requestAnimationFrame(frame)
-  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor } })
+  if (stepped) { last = fakeNow } else requestAnimationFrame(frame)
+  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor, advance: (n: number) => { for (let i = 0; i < n; i++) frame((fakeNow += 1000 / 60)) } } })
 }
 
 void boot()

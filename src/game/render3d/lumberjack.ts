@@ -200,7 +200,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
     const SWING = fit('swing', [0.42])[0]!
-    const HEAVE = fit('heave', [-0.35, -1.0, 0.45, 0.7])
+    const HEAVE = fit('heave', [-0.4, -1.7, 0.5, 0.9])
     const lq = new Quaternion(), lp = new Quaternion(), lax = new Vector3()
     /** Turns a bone about the man's own side-to-side axis (positive: forward and down). */
     const lean = (b: Bone, a: number) => {
@@ -237,7 +237,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       return out
     }
     const carry = (g: Group, k: number) => {
-      root.updateMatrixWorld(true)
+      root.updateWorldMatrix(true, false)
       root.getWorldQuaternion(rQ)
       cDir.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize().applyQuaternion(rQ)
       // the forearm, elbow to wrist: in a chop the axe goes on along it
@@ -264,7 +264,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       bQ.premultiply(cQ)
       fore.getWorldQuaternion(cQ)
       hand.quaternion.copy(cQ.invert().multiply(bQ))
-      root.updateMatrixWorld(true)
+      hand.updateWorldMatrix(false, true)
       // and put the axe in the fist: grip at the fist, its middle further up the handle, edge facing the way the knuckles point
       handle(hX)
       hZ.copy(fist).sub(at(hand)).addScaledVector(hX, -tmp.copy(fist).sub(at(hand)).dot(hX)).normalize()
@@ -311,7 +311,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
           if (bones.LeftArm) lean(bones.LeftArm, 0.6 * HEAVE[1]! * up + 0.6 * HEAVE[3]! * down)
         }
         const chopping = chopUp.getEffectiveWeight() + spinUp.getEffectiveWeight() > 0.3 && swingLeft > 0
-        chopK += ((held || chopping ? 1 : 0) - chopK) * Math.min(1, dt * 28)
+        chopK += ((held || chopping ? 1 : 0) - chopK) * Math.min(1, dt * 14)
         carry(axes[gearNow.axe]!, chopK)
       },
       run(speed) {
@@ -328,7 +328,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         a.reset()
         a.timeScale = a.getClip().duration / swingLeft
         a.setEffectiveWeight(1)
-        a.fadeIn(0.02).play()
+        a.fadeIn(0.06).play()
       },
       jump() { held = false; swingLeft = 0; jump.reset(); jump.timeScale = 1.4; only([jump], 0.04) },
       land() { held = false; swingLeft = 0; sliding = slideOn = false; startRun(0.12) },

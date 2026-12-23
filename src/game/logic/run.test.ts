@@ -111,7 +111,7 @@ test('the falling tree lands on a player who does nothing', () => {
 
 test('a tap swings the axe even with nothing in reach, and one swing covers a chop just after', () => {
   const run = startRun({ coins: [], place: 0, speed: 7, finish: 30, obs: [{ kind: 'log', z: 10, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }] })
-  runUntil(run, (r) => r.pz > 6.9)
+  runUntil(run, (r) => r.pz > 5.7)
   run.events.length = 0
   step(run, 'chop')
   assert.deepEqual(run.events, ['swing'])

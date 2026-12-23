@@ -6,7 +6,8 @@ export const LANE_W = 1.6
 export const HALF = 2.6
 const GRAVITY = 30
 export const JUMP_V = 9.6
-const REACH = 3
+// how far ahead a tap can chop a log: far enough for a full heave of the axe before he reaches it
+const REACH = 4.2
 const CHOP_BUFFER = 0.22
 export const HIVE_CYCLE = 2.6
 /** Length of the falling tree from its foot to the top of its crown. */
