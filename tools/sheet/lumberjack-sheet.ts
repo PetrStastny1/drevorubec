@@ -29,7 +29,9 @@ views.forEach(([g, back], i) => {
   const cam = new PerspectiveCamera(32, W / H, 0.05, 50)
   const cp = q.get('cam')?.split(',').map(Number)
   if (back && cp) cam.position.set(cp[0]!, cp[1]!, cp[2]!); else if (back) cam.position.set(3.2, 1.2, 1.2); else cam.position.set(0.9, 1.3, 4)
-  cam.lookAt(0, 0.95, 0)
+  const lk = q.get('look')?.split(',').map(Number)
+  if (lk && back) cam.lookAt(lk[0]!, lk[1]!, lk[2]!); else cam.lookAt(0, 0.95, 0)
+  if (q.get('fov') && back) { cam.fov = Number(q.get('fov')); cam.updateProjectionMatrix() }
   r.setViewport(i * W, 0, W, H); r.setScissor(i * W, 0, W, H); r.render(sc, cam)
 })
 ;(window as unknown as { ready: boolean }).ready = true

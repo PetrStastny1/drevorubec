@@ -17,8 +17,8 @@ const url = (name: string) => `${BASE}models/${name}.glb`
 // gear placement on the bones, tuned on the design sheet (?gearfit=… overrides while tuning)
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
 const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ?? d)
-// the handle runs out of the fist halfway between the forearm and the back of the hand, so the head leads the chop edge-first
-const AXE = fit('axefit', [-0.26, -0.04, -0.18, 0, 2.36, 0, 0.85, -1.57])
+// the handle through the curled fingers, head beyond the thumb
+const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
@@ -84,7 +84,8 @@ export async function loadLumberjack(): Promise<() => Man> {
   const clip = (name: string) => clips.get(name)!
   const run = clip('Running'), runFast = clip('RunFast')
   // straight into the downswing (the wind-up would make a tap feel late): the blade lands about a tenth of a second in
-  const chop = cut(clip('Charged_Axe_Chop'), 'chop', 4.12, 4.75)
+  const CHOP = fit('chopcut', [3.8, 4.6])
+  const chop = cut(clip('Charged_Axe_Chop'), 'chop', CHOP[0]!, CHOP[1]!)
   const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.55, 1.35)
   // from the take-off, without the crouch before it
   const jumpClip = cut(clip('Jump_Run_inplace'), 'jump', 0.2, 1.05)
@@ -140,8 +141,6 @@ export async function loadLumberjack(): Promise<() => Man> {
       g.userData.y = g.position.y
       g.userData.rx = g.rotation.x
       g.userData.ws = bone.getWorldScale(new Vector3()).x
-      g.userData.p0 = g.position.clone()
-      g.userData.q0 = g.quaternion.clone()
       return g
     }
     const axes = [hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_master!, AXE)]
@@ -199,31 +198,58 @@ export async function loadLumberjack(): Promise<() => Man> {
     let swingLeft = 0, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
-    const SWING = 0.3
+    const SWING = fit('swing', [0.36])[0]!
     // between chops he carries the axe upright in his fist, head up beside his shoulder, whatever his arm does;
     // in a chop it rides the hand as the clip swings it (?carry=out,up,forward,edgeTurn)
     const CARRY = fit('carry', [0.45, 1, 0.35, 0])
+    // how far up the handle the fist holds it, from the axe's middle (share of its length)
+    const GRIPAT = fit('gripat', [0.3])[0]!
+    // the fist's middle: this far from the wrist towards the middle knuckle
+    const FIST = fit('fist', [0.6])[0]!
+    // and this far (share of the axe's length) into the palm, so the fingers close round the handle
+    const PALM = fit('palm', [0.075])[0]!
     let held = false, chopK = 0
-    const cDir = new Vector3(), cSide = new Vector3(), cFwd = new Vector3(), cM = new Matrix4(), cQ = new Quaternion(), bQ = new Quaternion(), rQ = new Quaternion(), cP = new Vector3()
+    const cDir = new Vector3(), cSide = new Vector3(), cFwd = new Vector3(), cQ = new Quaternion(), bQ = new Quaternion(), rQ = new Quaternion()
     const handSide = Math.sign(model.worldToLocal(at(bones.RightHand!)).x) || -1
+    // the axe stays in the fist exactly as it was gripped (the handle through the curled fingers); instead the wrist
+    // turns so that handle points where it should: up beside his shoulder when he runs, on along his forearm in a chop
+    const hand = bones.RightHand!, fore = hand.parent as Bone
+    const mid1 = bones.RightHandMiddle1!, mid2 = bones.RightHandMiddle2!, thumb = bones.RightHandThumb2 ?? bones.RightHandThumb1!
+    const fist = new Vector3(), tmp = new Vector3(), hQ = new Quaternion(), hM = new Matrix4(), hX = new Vector3(), hY = new Vector3(), hZ = new Vector3()
+    // the handle runs along the curl axis of the fingers, through the middle of the fist, head on the thumb side
+    const handle = (out: Vector3) => {
+      mid1.getWorldQuaternion(hQ)
+      out.set(0, 0, 1).applyQuaternion(hQ).normalize()
+      fist.copy(at(hand)).lerp(at(mid2), FIST)
+      if (tmp.copy(at(thumb)).sub(fist).dot(out) < 0) out.negate()
+      return out
+    }
     const carry = (g: Group, k: number) => {
-      const bone = g.parent as Bone
       root.updateMatrixWorld(true)
       root.getWorldQuaternion(rQ)
-      // the handle in the man's own frame: out to his right side, mostly up, a little forward
-      cDir.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize()
-      cFwd.set(0, 0, 1).addScaledVector(cDir, -cDir.z).normalize()
-      cSide.crossVectors(cFwd, cDir)
-      cM.makeBasis(cDir, cSide, cFwd)
-      cQ.setFromRotationMatrix(cM).premultiply(rQ)
-      if (CARRY[3]) cQ.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), CARRY[3]!))
-      // the grip in the fist, the axe's middle further up the handle
-      cP.copy(at(bone)).add(cDir.applyQuaternion(rQ).multiplyScalar(0.27 * root.getWorldScale(new Vector3()).x))
-      bone.getWorldQuaternion(bQ)
-      cQ.premultiply(bQ.invert())
-      bone.worldToLocal(cP)
-      g.position.lerpVectors(cP, g.userData.p0 as Vector3, k)
-      g.quaternion.slerpQuaternions(cQ, g.userData.q0 as Quaternion, k)
+      cDir.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize().applyQuaternion(rQ)
+      // the forearm, elbow to wrist: in a chop the axe goes on along it
+      cFwd.copy(at(hand)).sub(at(fore)).normalize()
+      cDir.lerp(cFwd, k).normalize()
+      // turn the wrist so the handle in the fist points there
+      handle(cSide)
+      hand.getWorldQuaternion(bQ)
+      bQ.premultiply(cQ.setFromUnitVectors(cSide, cDir))
+      fore.getWorldQuaternion(cQ)
+      hand.quaternion.copy(cQ.invert().multiply(bQ))
+      root.updateMatrixWorld(true)
+      // and put the axe in the fist: grip at the fist, its middle further up the handle, edge facing the way the knuckles point
+      handle(hX)
+      hZ.copy(fist).sub(at(hand)).addScaledVector(hX, -tmp.copy(fist).sub(at(hand)).dot(hX)).normalize()
+      hY.crossVectors(hZ, hX)
+      hM.makeBasis(hX, hY, hZ)
+      hQ.setFromRotationMatrix(hM)
+      if (CARRY[3]) hQ.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), CARRY[3]!))
+      const len = 0.85 * root.getWorldScale(tmp).x
+      fist.addScaledVector(hX, len * GRIPAT).addScaledVector(hY, PALM * len)
+      hand.getWorldQuaternion(bQ)
+      g.quaternion.copy(bQ.invert().multiply(hQ))
+      g.position.copy(hand.worldToLocal(fist))
     }
 
     const man: Man = {
