@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { levels, rng } from '../logic/levels.ts'
 import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
-import { loadHero, type Man } from './hero.ts'
+import { loadMan, type Man } from './man.ts'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
@@ -99,7 +99,7 @@ export class World {
   }
 
   async load(): Promise<void> {
-    this.makeMan = await loadHero()
+    this.makeMan = await loadMan()
     this.tex = { crack: crackTexture(), board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
     const bark = this.tex.bark.clone(); bark.repeat.set(2, 14); bark.needsUpdate = true
     const stringer = this.tex.bark.clone(); stringer.repeat.set(1, 30); stringer.needsUpdate = true

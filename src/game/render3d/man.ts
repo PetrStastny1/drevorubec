@@ -56,7 +56,9 @@ export interface Man {
   swing(): void
   jump(): void
   land(): void
-  die(): void
+  die(why?: string): void
+  /** A short freeze of the swing when the axe bites (the run goes on). */
+  bite(): void
   idle(): void
   /** World position of the axe head, for the iron log gag. */
   axe: Object3D
@@ -229,6 +231,7 @@ export async function loadMan(): Promise<() => Man> {
     jump.clampWhenFinished = true
 
     let swingLeft = 0
+    let biteLeft = 0
     let slideOn = false, slideK = 0
     const all = [runLower, runUpper, carry, slashUpper, punchUpper, jump, death, idle]
     // four chops, taken in turn so no two in a row look the same: side slash, quick jab, overhead, and now and then a spin
@@ -256,6 +259,7 @@ export async function loadMan(): Promise<() => Man> {
       axe: edge,
       dress,
       bonk(last) { bonkT = 0; bonkLast = last },
+      bite() { biteLeft = 0.05 },
       slide(on) { slideOn = on },
       wear(shirt, pants) { shirtU.value.set(shirt).convertLinearToSRGB(); pantsMat?.color.set(pants) },
       update(dt) {
@@ -270,7 +274,9 @@ export async function loadMan(): Promise<() => Man> {
           swingLeft -= dt
           if (swingLeft <= 0) { carryAxe(); body.rotation.y = 0; slashUpper.fadeOut(0.15); punchUpper.fadeOut(0.15); runUpper.reset().fadeIn(0.15).play(); runUpper.time = runLower.time; carry.reset().fadeIn(0.15).play(); carry.time = TUNE.carry; carry.timeScale = 0 }
         }
-        mixer.update(dt)
+        // the bite: hold the pose for a blink
+        if (biteLeft > 0) biteLeft -= dt
+        else mixer.update(dt)
         slideK += Math.max(-dt * 8, Math.min(dt * 10, (slideOn ? 1 : 0) - slideK))
         body.rotation.x = -1.15 * slideK
         body.position.y = 0.32 * slideK
