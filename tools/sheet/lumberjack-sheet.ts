@@ -34,6 +34,17 @@ views.forEach(([g, back], i) => {
   if (q.get('fov') && back) { cam.fov = Number(q.get('fov')); cam.updateProjectionMatrix() }
   r.setViewport(i * W, 0, W, H); r.setScissor(i * W, 0, W, H); r.render(sc, cam)
 })
+if (q.has('probe')) {
+  const m = make() as unknown as { land(): void; run(v: number): void; jump(): void; slide(on: boolean): void; update(dt: number): void; probe(): unknown }
+  const log: unknown[] = []
+  const step = (n: number) => { for (let k = 0; k < n; k++) m.update(1 / 60) }
+  m.land(); m.run(9); step(30); log.push(['run', m.probe()])
+  m.jump(); step(60); log.push(['jump', m.probe()])
+  m.land(); step(2); log.push(['land+2', m.probe()]); step(30); log.push(['land+30', m.probe()])
+  m.slide(true); step(90); log.push(['slide', m.probe()])
+  m.slide(false); step(2); log.push(['unslide+2', m.probe()]); step(30); log.push(['unslide+30', m.probe()])
+  ;(window as unknown as { probe: unknown }).probe = log
+}
 if (q.has('feet')) {
   // how fast a planted foot slides back under him at timeScale 1: the speed the clip is made for
   const out: Record<string, number> = {}

@@ -22,7 +22,7 @@ const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
 // share of the walkway's speed the feet keep up with (1: no sliding at all)
-const STRIDE = fit('stride', [0.85])[0]!
+const STRIDE = fit('stride', [0.65])[0]!
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -239,7 +239,9 @@ const CHOP = fit('chopcut', [3.62, 4.5])
           if (!a.isRunning()) { a.setEffectiveWeight(1); a.fadeIn(fade).play() }
           else { const w = a.getEffectiveWeight(); a.stopFading(); if (w < 0.3) a.fadeIn(fade); else a.setEffectiveWeight(1) }
         }
-        else if (a.isRunning()) a.fadeOut(fade)
+        // a one-shot clip that has finished holds its last pose paused (not 'running') at full weight: fade it too, or
+        // the finished jump or slide stays blended over the run and his legs barely move
+        else if (a.enabled && a.getEffectiveWeight() > 0) a.fadeOut(fade)
       }
     }
     let fast = false, speedNow = 7
@@ -421,6 +423,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       slide(on) { slideOn = on },
       bonk(last) { bonkT = 0; bonkLast = last },
     }
+    ;(man as Man & { probe(): unknown }).probe = () => legs().map((x) => ({ run: x.isRunning(), w: +x.getEffectiveWeight().toFixed(2), en: x.enabled, ts: +x.timeScale.toFixed(2) }))
     ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
     man.dress(gearNow)
     return man
