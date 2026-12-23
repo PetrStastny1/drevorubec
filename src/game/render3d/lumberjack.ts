@@ -21,6 +21,8 @@ const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ??
 const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 // the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
 const GRIP = fit('grip', [2.4, 2])
+// how the long axes (modelled standing) are laid down along x like the hatchets
+const LONGROT = fit('longrot', [Math.PI, 0, -Math.PI / 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -70,7 +72,7 @@ function recolour(m: MeshStandardMaterial, shirt: { value: Color }, pants: { val
 
 export async function loadLumberjack(): Promise<() => Man> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const names = ['lumberjack', 'axe_pro', 'axe_master', 'helmet_pro', 'helmet_master'] as const
+  const names = ['lumberjack', 'axe_pro', 'axe_master', 'axe_long', 'axe_legend', 'helmet_pro', 'helmet_master'] as const
   const files = await Promise.all(names.map((n) => loader.loadAsync(url(n))))
   const [body, ...gear] = files
   const piece = Object.fromEntries(names.slice(1).map((n, i) => [n, gear[i]!.scene])) as Record<string, Group>
@@ -144,11 +146,20 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       g.userData.ws = bone.getWorldScale(new Vector3()).x
       return g
     }
-    // the shop's axes: the Meshy ones; the Champion and Legend steps are the Professional and Master axes made bigger
+    // the shop's axes, all Meshy: hatchets for the first three steps, then the long felling axes from Petr's sheet
+    // (green grip, then black-and-orange composite). The long ones were modelled standing up: turned to lie like the others.
     const axeFit = (l: number) => [AXE[0]!, AXE[1]!, AXE[2]!, AXE[3]!, AXE[4]!, AXE[5]!, l, AXE[7]!]
-    const axes = ([['axe_pro', 0.85], ['axe_pro', 0.85], ['axe_master', 0.85], ['axe_pro', 1.05], ['axe_master', 1.15]] as const).map(([n, l]) => {
-      const g = hang(bones.RightHand!, piece[n]!, axeFit(l))
+    const lying = (src: Object3D) => {
+      const w = new Group(), c = src.clone(true)
+      c.rotation.set(LONGROT[0]!, LONGROT[1]!, LONGROT[2]!)
+      w.add(c)
+      return w
+    }
+    const axes = ([['axe_pro', 0.85], ['axe_pro', 0.85], ['axe_master', 0.85], ['axe_long', 1.4], ['axe_legend', 1.45]] as const).map(([n, l]) => {
+      const g = hang(bones.RightHand!, n === 'axe_long' || n === 'axe_legend' ? lying(piece[n]!) : piece[n]!, axeFit(l))
       g.userData.len = l
+      // a long axe is held low on its handle
+      g.userData.grip = l > 1 ? 0.4 : null
       return g
     })
     // the basic axe: plain wood and steel
@@ -321,7 +332,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       hQ.setFromRotationMatrix(hM)
       if (CARRY[3]) hQ.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), CARRY[3]!))
       const len = (g.userData.len as number) * root.getWorldScale(tmp).x
-      fist.addScaledVector(hX, len * GRIPAT).addScaledVector(hY, PALM * len)
+      fist.addScaledVector(hX, len * ((g.userData.grip as number | null) ?? GRIPAT)).addScaledVector(hY, PALM * len)
       hand.getWorldQuaternion(bQ)
       g.quaternion.copy(bQ.invert().multiply(hQ))
       g.position.copy(hand.worldToLocal(fist))
