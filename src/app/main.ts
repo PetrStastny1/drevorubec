@@ -572,7 +572,7 @@ async function boot(): Promise<void> {
   platform.loadingStop()
   show(bot ? 'play' : 'title')
   if (stepped) { last = fakeNow } else requestAnimationFrame(frame)
-  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor, advance: (n: number) => { for (let i = 0; i < n; i++) frame((fakeNow += 1000 / 60)) } } })
+  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor, advance: (n: number) => { for (let i = 0; i < n; i++) frame((fakeNow += 1000 / 60)) }, act: (a: Act) => { queued = a } } })
 }
 
 void boot()
