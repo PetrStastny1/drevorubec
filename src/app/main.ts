@@ -45,6 +45,9 @@ const outfitOf = (id: string) => OUTFITS.find((o) => o.id === id) ?? OUTFITS[0]!
 const starRow = (n: number, cls = '') => `<span class="stars ${cls}">${[0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}">${icon('star')}</i>`).join('')}</span>`
 /** An ad is on screen (or a level is being started behind one): every input waits. */
 let adRunning = false
+/** When the last break between levels was offered; none closer than AD_GAP_MS. */
+let lastBreakAt = -Infinity
+const AD_GAP_MS = 120_000
 /** Reset asks twice. */
 let resetArmed = false
 /** Doubled coins already taken on this win screen. */
@@ -239,7 +242,9 @@ async function startLevel(i: number): Promise<void> {
   if (adRunning) return
   // the portal decides whether a break really shows an ad (Poki and CrazyGames pace them); none before the first level
   gamesPlayed++
-  if (platform.adsEnabled && gamesPlayed > 1) {
+  // short levels and quick retries: at most one break every 2 minutes of our own, whatever the portal would allow
+  if (platform.adsEnabled && gamesPlayed > 1 && performance.now() - lastBreakAt > AD_GAP_MS) {
+    lastBreakAt = performance.now()
     adRunning = true
     platform.gameplayStop()
     try { await platform.midgame(adHooks) } finally { adRunning = false }
