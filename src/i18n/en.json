@@ -139,5 +139,6 @@
   "item.helmet.1": "Forestry helmet with ear defenders: takes 1 knock",
   "item.helmet.2": "Dark green with gold trim: takes 2 knocks",
   "item.boots.1": "Reinforced toe, chunky sole: higher jump, quicker dodge",
-  "item.boots.2": "Premium forestry boots: highest jump, quickest dodge"
+  "item.boots.2": "Premium forestry boots: highest jump, quickest dodge",
+  "credits": "3D models: Meshy (meshy.ai), CC BY 4.0"
 }

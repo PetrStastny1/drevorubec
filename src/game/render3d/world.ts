@@ -9,7 +9,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { levels, rng } from '../logic/levels.ts'
 import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
-import { loadMan, type Man } from './man.ts'
+import type { Man } from './hero.ts'
+import { loadLumberjack } from './lumberjack.ts'
+import { loadKit, type KitName, type Piece } from './kit.ts'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
@@ -74,6 +76,8 @@ export class World {
   private views: ObView[] = []
   private man!: Man
   private makeMan!: () => Man
+  private kit!: Record<KitName, Piece>
+  private quality = 1
   private mats!: Record<string, Material>
   private tex!: Record<string, Texture>
   private chips: Chip[] = []
@@ -99,7 +103,7 @@ export class World {
   }
 
   async load(): Promise<void> {
-    this.makeMan = await loadMan()
+    ;[this.makeMan, this.kit] = await Promise.all([loadLumberjack(), loadKit()])
     this.tex = { crack: crackTexture(), board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
     const bark = this.tex.bark.clone(); bark.repeat.set(2, 14); bark.needsUpdate = true
     const stringer = this.tex.bark.clone(); stringer.repeat.set(1, 30); stringer.needsUpdate = true
@@ -225,15 +229,16 @@ export class World {
     this.leaves = []
     const r = rng(seed)
     const crown = crownGeometry(th.crown)
-    const N = Math.round(520 * th.density)
+    const N = Math.round(260 * th.density)
     const crowns = new InstancedMesh(crown, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), N)
     const trunks = new InstancedMesh(new CylinderGeometry(0.1, 0.16, 1, 6).translate(0, 0.5, 0), new MeshLambertMaterial({ color: th.trunk }), N)
     const m = new Matrix4(), q = new Quaternion(), col = new Color()
     const rocky = th.crown === 'rock'
     for (let i = 0; i < N; i++) {
       const side = r() < 0.5 ? -1 : 1
-      const far = i > N * 0.7
-      const x = side * (far ? 30 + r() * 60 : (rocky ? 9 : 5.5) + r() * 26)
+      // the procedural crowns are only the far forest now; the Meshy trees stand near the path
+      const far = true
+      const x = side * (34 + r() * 60)
       const z = -40 + r() * 360
       const ax = Math.abs(x)
       const top = far ? 6 + r() * 28 : ax < 11 ? -6 + r() * 5 : ax < 18 ? -3 + r() * 12 : 2 + r() * 20
@@ -250,6 +255,7 @@ export class World {
       trunks.setMatrixAt(i, m)
     }
     this.env.add(crowns, trunks)
+    this.nearForest(th, r)
 
     // rolling hills far out at both sides, so the land below has shape, not one flat floor
     const hillGeo = new IcosahedronGeometry(1, 1)
@@ -301,6 +307,75 @@ export class World {
         this.leaves.push(leaf)
         this.env.add(leaf)
       }
+    }
+  }
+
+  /** The forest floor beside the path and the Meshy trees, plants and rocks on it, in 40 m chunks so the camera can skip the
+   *  ones behind it or beyond the fog. */
+  private nearForest(th: Theme, r: () => number): void {
+    const rocky = th.crown === 'rock'
+    const groundY = rocky ? -7 : -0.95
+    const winter = th.crown === 'snowpine'
+    // forest floor: grass, fallen leaves, snow or rock, a little of the place's light mixed in
+    const soil: Record<Crown, string> = { pine: '#7c9a48', round: '#c08a46', snowpine: '#eef3f7', blossom: '#93b862', rock: '#a3876a', willow: '#6e7c42' }
+    const ground = new Color(mixColor(soil[th.crown], th.floor, 0.18))
+    for (const side of [-1, 1]) {
+      const geo = new PlaneGeometry(150, 470, 30, 94)
+      geo.rotateX(-Math.PI / 2)
+      const pos = geo.attributes.position!
+      const cols: number[] = []
+      const c = new Color()
+      for (let i = 0; i < pos.count; i++) {
+        const lx = pos.getX(i)
+        // flat by the path, gently rolling further out
+        const out = (lx + 75) / 150
+        pos.setY(i, (r() - 0.5) * 0.25 + Math.max(0, out - 0.15) * (r() * 3))
+        c.copy(ground).multiplyScalar(0.88 + r() * 0.2)
+        cols.push(c.r, c.g, c.b)
+      }
+      geo.setAttribute('color', new Float32BufferAttribute(cols, 3))
+      geo.computeVertexNormals()
+      const m = new Mesh(geo, new MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+      // x of the plane's inner edge sits just outside the deck
+      m.position.set(side * (HALF + 0.35 + 75), groundY, 150)
+      m.receiveShadow = true
+      this.env.add(m)
+    }
+    const trees: Record<Crown, KitName[]> = {
+      pine: ['pine', 'pine', 'tree_green'], round: ['tree_orange', 'tree_yellow', 'tree_orange'], snowpine: ['pine_snow'],
+      blossom: ['tree_blossom', 'tree_blossom', 'tree_green'], rock: ['pine', 'tree_orange'], willow: ['tree_green', 'tree_yellow'],
+    }
+    const plants: KitName[] = winter ? ['boulder', 'stump', 'pine_snow'] : rocky ? ['boulder', 'boulder', 'bush'] : ['mushrooms', 'fern', 'bush', 'stump', 'boulder', 'fern', 'bush']
+    const CH = 40, z0 = -40, z1 = 380
+    const lists = new Map<string, { kind: KitName; mats: Matrix4[] }>()
+    const add = (kind: KitName, x: number, y: number, z: number, h: number) => {
+      const key = `${kind}:${Math.floor((z - z0) / CH)}`
+      if (!lists.has(key)) lists.set(key, { kind, mats: [] })
+      const q = new Quaternion().setFromAxisAngle(UP, r() * Math.PI * 2)
+      lists.get(key)!.mats.push(new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(h, h, h)))
+    }
+    const many = this.quality
+    for (const side of [-1, 1]) {
+      // an inner row of big trees close by, an outer row further out
+      for (let z = z0; z < z1; z += (9 + r() * 5) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 3 + r() * 4), groundY, z, 6 + r() * 3.5)
+      for (let z = z0; z < z1; z += (8 + r() * 6) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 9 + r() * 14), groundY + 0.3, z, 7 + r() * 5)
+      // plants and rocks right by the path
+      for (let z = z0; z < z1; z += (3.5 + r() * 3) / many) {
+        const kind = plants[Math.floor(r() * plants.length)]!
+        const h = kind === 'boulder' ? (rocky ? 2 + r() * 3 : 0.9 + r() * 0.9) : kind === 'bush' ? 1.1 + r() * 0.7 : kind === 'stump' ? 0.7 + r() * 0.4 : kind === 'pine_snow' ? 2 + r() * 2 : kind === 'fern' ? 0.9 + r() * 0.5 : 0.75 + r() * 0.4
+        add(kind, side * (HALF + 1 + r() * 3), groundY, z, h)
+        // a second, smaller one further out now and then
+        if (r() < 0.5) add(plants[Math.floor(r() * plants.length)]!, side * (HALF + 4.5 + r() * 6), groundY, z + r() * 3, 0.8 + r() * 0.8)
+      }
+    }
+    for (const { kind, mats } of lists.values()) {
+      const p = this.kit[kind]
+      const im = new InstancedMesh(p.geo, p.mat, mats.length)
+      mats.forEach((mm, i) => im.setMatrixAt(i, mm))
+      im.computeBoundingSphere()
+      im.castShadow = kind.startsWith('tree') || kind.startsWith('pine')
+      im.receiveShadow = true
+      this.env.add(im)
     }
   }
 
@@ -537,30 +612,6 @@ export class World {
       side = -side
     }
 
-    // leafy canopy right beside the path (rocks with moss in the gorge and canyon), so the walkway runs through green, not empty air
-    {
-      const th = this.theme
-      const rocky = th.crown === 'rock'
-      const geo = rocky ? new IcosahedronGeometry(1, 0) : new IcosahedronGeometry(1, 1)
-      const list: Matrix4[] = [], cols: Color[] = []
-      for (let z = zStart; z < zEnd; z += 1.7 + r() * 1.6) {
-        if (gaps.some((g) => z > g.z - 2 && z < g.z + g.len + 2) && r() < 0.6) continue
-        for (const side of [-1, 1]) {
-          if (r() < 0.25) continue
-          const x = side * (HALF + 1.4 + r() * 4.5)
-          const y = rocky ? -3 + r() * 2.5 : -2.6 + r() * 3.6
-          const sc = rocky ? 0.9 + r() * 1.6 : 1 + r() * 1.5
-          q.setFromAxisAngle(UP, r() * 6)
-          list.push(new Matrix4().compose(new Vector3(X(x), y, z), q, new Vector3(sc * 1.25, sc * (0.8 + r() * 0.3), sc)))
-          cols.push(new Color(rocky ? th.crownColors[Math.floor(r() * th.crownColors.length)]! : th.crownColors[Math.floor(r() * th.crownColors.length)]!).multiplyScalar(0.85 + r() * 0.35))
-        }
-      }
-      const canopy = new InstancedMesh(geo, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), list.length)
-      list.forEach((mm, i) => { canopy.setMatrixAt(i, mm); canopy.setColorAt(i, cols[i]!) })
-      canopy.receiveShadow = true
-      this.level.add(canopy)
-    }
-
     // finish gate
     for (const sx of [-1, 1]) {
       const p = new Mesh(new CylinderGeometry(0.18, 0.2, 3.6, 10), this.mats.post)
@@ -770,14 +821,11 @@ export class World {
         bar.position.y = 3.2
         root.add(bar)
         const hive = new Group()
-        const body = new Mesh(new SphereGeometry(0.75, 16, 14), this.mats.hive)
-        body.scale.set(1.3, 1.1, 1)
-        for (const y of [-0.3, 0, 0.3]) {
-          const band = new Mesh(new CylinderGeometry(0.78 * Math.cos(y), 0.78 * Math.cos(y), 0.08, 16), this.mats.hiveBand)
-          band.scale.set(1.3, 1, 1)
-          band.position.y = y
-          hive.add(band)
-        }
+        // the Meshy hive, hanging from the bar
+        const body = new Mesh(this.kit.hive.geo, this.kit.hive.mat)
+        body.scale.setScalar(1.8)
+        body.position.y = -1.05
+        body.castShadow = true
         hive.add(body)
         hive.position.y = 2.2
         root.add(hive)
@@ -794,18 +842,15 @@ export class World {
   }
 
   /** A stack of three logs in one lane. */
+  /** A woodpile in one lane: the Meshy pile turned so the cut ends face the runner. */
   private stack(l: number): Group {
     const g = new Group()
-    for (const [dx, y] of [[-0.33, 0.24], [0.33, 0.24], [0, 0.66]]) {
-      const logm = new Mesh(new CylinderGeometry(0.24, 0.24, 1.4, 10), this.mats.pileBark)
-      logm.rotation.x = Math.PI / 2
-      logm.position.set(dx!, y!, 0)
-      logm.castShadow = true
-      const cut = new Mesh(new CylinderGeometry(0.23, 0.23, 0.02, 10), this.mats.rings)
-      cut.rotation.x = Math.PI / 2
-      cut.position.set(dx!, y!, -0.71)
-      g.add(logm, cut)
-    }
+    const p = this.kit.logpile
+    const m = new Mesh(p.geo, p.mat)
+    m.scale.setScalar(0.95)
+    m.rotation.y = Math.PI / 2
+    m.castShadow = true
+    g.add(m)
     g.position.set(X(l * LANE_W), 0, 0)
     return g
   }
@@ -848,7 +893,7 @@ export class World {
       if (e === 'land') this.man.land()
       if (e === 'die') { this.man.die(run.dead ?? undefined); this.shake = 0.35 }
       if (e === 'revive') { this.man.land(); this.snap = true }
-      if (e === 'win') this.man.idle()
+      if (e === 'win') { const c = (this.man as Man & { cheer?: () => void }).cheer; if (c) c(); else this.man.idle() }
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
       if (e === 'chop') {
@@ -1033,7 +1078,7 @@ export class World {
     const portrait = this.camera.aspect < 1
     this.punch = Math.max(0, this.punch - dt * 7)
     this.camera.fov = (portrait ? 66 : 55) - this.punch * 3.5
-    const back = portrait ? 7.2 : 6.6, up = portrait ? 4.6 : 4.0
+    const back = portrait ? 5.6 : 5.4, up = portrait ? 3.6 : 3.4
     const py = Math.max(run.py, -6)
     let target = new Vector3(X(run.px) * 0.45, Math.max(0, py) * 0.4 + up, run.pz - back)
     let look = new Vector3(X(run.px) * 0.5, 1 + Math.max(0, py) * 0.3, run.pz + 7)

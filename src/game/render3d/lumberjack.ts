@@ -1,0 +1,251 @@
+// The lumberjack: the owner's design turned into a textured, rigged model in Meshy (with its Mixamo-style clips), plus the
+// shop gear (axes, helmets, boots) as separate Meshy models hung on his bones. Files in public/models/, made from the owner's
+// pictures (see THIRD_PARTY_NOTICES.md). Legs keep running while the upper body chops (separate upper and lower actions).
+import {
+  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Vector3,
+  VectorKeyframeTrack, type AnimationAction, type Bone, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type SkinnedMesh,
+} from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import type { Man } from './hero.ts'
+
+const HEIGHT = 1.85
+const UPPER = /Spine|Neck|Head|headfront|Shoulder|Arm|Hand/
+const BASE = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.BASE_URL : '/'
+const url = (name: string) => `${BASE}models/${name}.glb`
+
+// gear placement on the bones, tuned on the design sheet (?gearfit=… overrides while tuning)
+const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
+const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ?? d)
+const AXE = fit('axefit', [0, -0.02, 0.28, 0.35, -1.57, 0, 0.85])
+const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
+
+/** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
+function inPlace(clip: AnimationClip): AnimationClip {
+  for (const t of clip.tracks) {
+    if (!t.name.endsWith('Hips.position') || !(t instanceof VectorKeyframeTrack)) continue
+    const x0 = t.values[0]!, z0 = t.values[2]!
+    for (let i = 0; i < t.values.length; i += 3) { t.values[i] = x0; t.values[i + 2] = z0 }
+  }
+  return clip
+}
+
+function part(clip: AnimationClip, upper: boolean, name: string): AnimationClip {
+  return new AnimationClip(name, clip.duration, clip.tracks.filter((t) => UPPER.test(t.name.split('.')[0]!) === upper).map((t) => t.clone()))
+}
+
+const cut = (clip: AnimationClip, name: string, from: number, to: number) => AnimationUtils.subclip(clip, name, Math.round(from * 30), Math.round(to * 30), 30)
+
+/** Repaints the baked texture: the red check into the shirt colour, the blue jeans into the trousers colour. */
+function recolour(m: MeshStandardMaterial, shirt: { value: Color }, pants: { value: Color }, boot: { value: Color }, bootOn: { value: number }, bootTop: number): void {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uShirt = shirt
+    sh.uniforms.uPants = pants
+    sh.uniforms.uBoot = boot
+    sh.uniforms.uBootOn = bootOn
+    sh.uniforms.uBootTop = { value: bootTop }
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vBindY; uniform float uBootTop;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindY = position.y - uBootTop;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uShirt; uniform vec3 uPants; uniform vec3 uBoot; uniform float uBootOn; varying float vBindY;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          // test the hues in sRGB (the texture is sampled linear)
+          vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+          float l = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+          // the shirt's red (and its dark checks): red far above green and blue
+          if (c.r > 2.2 * c.g + 0.02 && c.r > 2.2 * c.b + 0.02) diffuseColor.rgb = uShirt * (l / 0.55);
+          // the jeans: blue above red
+          else if (c.b > 1.3 * c.r + 0.02 && c.b > c.g) diffuseColor.rgb = uPants * (l / 0.13);
+          // the bought boots: the leather (not the sole) below the boot tops in a new colour
+          else if (uBootOn > 0.5 && vBindY < 0.0 && l > 0.06) diffuseColor.rgb = uBoot * (l / 0.2);
+        }`)
+  }
+  m.customProgramCacheKey = () => 'lumberjack-recolour'
+}
+
+export async function loadLumberjack(): Promise<() => Man> {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  const names = ['lumberjack', 'axe_pro', 'axe_master', 'helmet_pro', 'helmet_master'] as const
+  const files = await Promise.all(names.map((n) => loader.loadAsync(url(n))))
+  const [body, ...gear] = files
+  const piece = Object.fromEntries(names.slice(1).map((n, i) => [n, gear[i]!.scene])) as Record<string, Group>
+  const clips = new Map(body!.animations.map((c) => [c.name, inPlace(c)]))
+  const { clone } = await import('three/examples/jsm/utils/SkeletonUtils.js')
+  // the basic axe is the Professional one with a plain wooden handle and steel head
+  const source = body!.scene
+  source.updateMatrixWorld(true)
+  const scale = HEIGHT / new Box3().setFromObject(source, true).getSize(new Vector3()).y
+
+  const clip = (name: string) => clips.get(name)!
+  const run = clip('Running'), runFast = clip('RunFast')
+  const chop = cut(clip('Charged_Axe_Chop'), 'chop', 3.55, 4.6)
+  const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.2, 1.3)
+  const jumpClip = cut(clip('Jump_Run_inplace'), 'jump', 0, 1.05)
+
+  return () => {
+    const model = clone(source)
+    model.scale.setScalar(scale)
+    const root = new Group()
+    root.add(model)
+    const shirtU = { value: new Color('#c8231b') }, pantsU = { value: new Color('#2b4166') }
+    const bootU = { value: new Color('#3a3a3e') }, bootOn = { value: 0 }
+    const mats = new Map<Material, Material>()
+    model.traverse((o) => {
+      const m = o as SkinnedMesh
+      if (!m.isMesh) return
+      m.castShadow = true
+      m.frustumCulled = false
+      const old = m.material as MeshStandardMaterial
+      if (!mats.has(old)) {
+        const c = old.clone(); c.roughness = 0.8; c.metalness = 0
+        m.geometry.computeBoundingBox()
+        const bb = m.geometry.boundingBox!
+        // the mesh's own up axis is y (Meshy's rig); the boots reach about a sixth of the way up
+        recolour(c, shirtU, pantsU, bootU, bootOn, bb.min.y + (bb.max.y - bb.min.y) * 0.155)
+        mats.set(old, c)
+      }
+      m.material = mats.get(old)!
+    })
+    const bones: Record<string, Bone> = {}
+    model.traverse((o) => { if ((o as Bone).isBone) bones[o.name.replace('mixamorig', '')] = o as Bone })
+
+    /** Hangs a copy of a gear model on a bone. It is placed in the rest pose (T-pose) in the model's own metres: at the
+     *  bone plus an offset, turned by a rotation (rad), scaled so its longest side is `len`; then it rides the bone. */
+    root.updateMatrixWorld(true)
+    const at = (b: Bone) => b.getWorldPosition(new Vector3())
+    const hang = (bone: Bone, src: Object3D, f: number[]): Group => {
+      const g = new Group()
+      const c = src.clone(true)
+      c.traverse((o) => { if ((o as Mesh).isMesh) (o as Mesh).castShadow = true })
+      const box = new Box3().setFromObject(c), size = box.getSize(new Vector3())
+      c.position.copy(box.getCenter(new Vector3())).multiplyScalar(-1)
+      g.add(c)
+      g.scale.setScalar(f[6]! / Math.max(size.x, size.y, size.z))
+      g.rotation.set(f[3]!, f[4]!, f[5]!)
+      g.position.copy(at(bone)).add(new Vector3(f[0]!, f[1]!, f[2]!))
+      root.add(g)
+      root.updateMatrixWorld(true)
+      bone.attach(g)
+      g.userData.y = g.position.y
+      g.userData.rx = g.rotation.x
+      g.userData.ws = bone.getWorldScale(new Vector3()).x
+      return g
+    }
+    const axes = [hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_master!, AXE)]
+    // the basic axe: plain wood and steel
+    axes[0]!.traverse((o) => {
+      const m = o as Mesh
+      if (!m.isMesh) return
+      const mat = (m.material as MeshStandardMaterial).clone()
+      mat.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          { vec3 c = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2)); float l = dot(c, vec3(0.33));
+            if (c.r > 1.5 * c.b + 0.05 && c.r > 1.2 * c.g) diffuseColor.rgb = vec3(0.65, 0.25, 0.05) * (l / 0.45);
+            else if (l < 0.18) diffuseColor.rgb = vec3(0.5, 0.2, 0.05) * (0.5 + l * 2.0); }`)
+      }
+      mat.customProgramCacheKey = () => 'axe-basic'
+      m.material = mat
+    })
+    const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
+    let gearNow = { axe: 0, helmet: 0, boots: 0 }
+
+    const mixer = new AnimationMixer(model)
+    const act = (c: AnimationClip, once = false): AnimationAction => {
+      const a = mixer.clipAction(c)
+      if (once) { a.setLoop(LoopOnce, 1); a.clampWhenFinished = true } else a.setLoop(LoopRepeat, Infinity)
+      return a
+    }
+    const runLower = act(part(run, false, 'runL')), runUpper = act(part(run, true, 'runU'))
+    const fastLower = act(part(runFast, false, 'fastL')), fastUpper = act(part(runFast, true, 'fastU'))
+    const chopUp = act(part(chop, true, 'chopU'), true), spinUp = act(part(spin, true, 'spinU'), true)
+    const jump = act(jumpClip, true)
+    const slide = act(clip('slide_light'), true)
+    const idleA = act(clip('Idle'))
+    const cheers = [act(clip('Victory_Cheer')), act(clip('happy_jump_m')), act(clip('victory'))]
+    const deaths: Record<string, AnimationAction> = {
+      fall: act(clip('Fall1'), true), squash: act(clip('BeHit_FlyUp'), true), bees: act(clip('Wave_for_Help_1')),
+      stun: act(clip('Look_Around_Dumbfounded'), true), trip: act(clip('sliding_stumble'), true), zap: act(clip('Electrocuted_Fall'), true),
+    }
+    const all = [runLower, runUpper, fastLower, fastUpper, chopUp, spinUp, jump, slide, idleA, ...cheers, ...Object.values(deaths)]
+    const only = (keep: AnimationAction[], fade: number) => {
+      for (const a of all) {
+        if (keep.includes(a)) { if (!a.isRunning() || a.getEffectiveWeight() < 1) { a.enabled = true; a.setEffectiveWeight(1); a.fadeIn(fade).play() } }
+        else if (a.isRunning()) a.fadeOut(fade)
+      }
+    }
+    let fast = false, speedNow = 7
+    const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
+    const startRun = (fade: number) => { fast = speedNow > 9.4; only(legs(), fade); for (const a of legs()) a.timeScale = speedNow / (fast ? 10 : 7) }
+
+    let swingLeft = 0, chopN = 0, biteT = 0, cheerN = 0
+    let slideOn = false, sliding = false
+    let bonkT = -1, bonkLast = false
+    const SWING = 0.36
+
+    const man: Man = {
+      root,
+      get axe() { return axes[gearNow.axe]! },
+      update(dt) {
+        if (biteT > 0) { biteT -= dt; dt *= 0.15 }
+        if (swingLeft > 0) {
+          swingLeft -= dt
+          if (swingLeft <= 0) { chopUp.fadeOut(0.12); spinUp.fadeOut(0.12); const up = legs()[1]!; up.reset(); up.time = legs()[0]!.time; up.setEffectiveWeight(1); up.fadeIn(0.12).play() }
+        }
+        if (slideOn !== sliding) {
+          sliding = slideOn
+          if (sliding) { slide.reset(); slide.time = 0.15; slide.timeScale = 1.3; only([slide], 0.08) } else startRun(0.15)
+        }
+        if (bonkT >= 0) {
+          bonkT += dt
+          const k = bonkT, h = helmets[gearNow.helmet]
+          if (h) { h.position.y = h.userData.y + (k * 3.2 - k * k * 6) / h.userData.ws; h.rotation.x = h.userData.rx - k * 9 }
+          if (bonkT > 0.6) { bonkT = -1; if (h) { h.position.y = h.userData.y; h.rotation.x = h.userData.rx; if (bonkLast) h.visible = false } }
+        }
+        mixer.update(dt)
+      },
+      run(speed) {
+        speedNow = speed
+        for (const a of legs()) a.timeScale = speed / (fast ? 10 : 7)
+      },
+      swing() {
+        const spinNow = chopN++ % 5 === 4
+        swingLeft = SWING * (spinNow ? 1.6 : 1)
+        legs()[1]!.fadeOut(0.04)
+        const a = spinNow ? spinUp : chopUp, other = spinNow ? chopUp : spinUp
+        if (other.isRunning()) other.fadeOut(0.04)
+        a.reset()
+        a.timeScale = a.getClip().duration / swingLeft
+        a.setEffectiveWeight(1)
+        a.fadeIn(0.04).play()
+      },
+      jump() { jump.reset(); jump.timeScale = 1.5; only([jump], 0.08) },
+      land() { swingLeft = 0; sliding = slideOn = false; startRun(0.12) },
+      die(why) {
+        swingLeft = 0
+        const k = why === 'gap' || why === 'rot' ? 'fall' : why === 'tree' || why === 'spill' || why === 'swing' ? 'squash'
+          : why === 'bees' || why === 'hive' ? 'bees' : why === 'iron' || why === 'ironrun' ? 'stun' : 'trip'
+        const a = deaths[k]!
+        a.reset(); a.timeScale = k === 'trip' ? 1.6 : k === 'stun' ? 1.3 : 1.2
+        only([a], 0.1)
+      },
+      bite() { biteT = 0.06 },
+      idle() { swingLeft = 0; sliding = slideOn = false; idleA.reset(); only([idleA], 0.25) },
+      dress(g) {
+        gearNow = { axe: MathUtils.clamp(g.axe, 0, 2), helmet: MathUtils.clamp(g.helmet, 0, 2), boots: MathUtils.clamp(g.boots, 0, 2) }
+        bonkT = -1
+        axes.forEach((a, i) => { a.visible = i === gearNow.axe })
+        helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })
+        bootOn.value = gearNow.boots > 0 ? 1 : 0
+        bootU.value.set(gearNow.boots === 2 ? '#3f7a2c' : '#38383c')
+      },
+      wear(shirt, pants) { shirtU.value.set(shirt); pantsU.value.set(pants) },
+      slide(on) { slideOn = on },
+      bonk(last) { bonkT = 0; bonkLast = last },
+    }
+    ;(man as Man & { cheer(): void }).cheer = () => { swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
+    man.dress(gearNow)
+    return man
+  }
+}

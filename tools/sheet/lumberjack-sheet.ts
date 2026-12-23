@@ -1,0 +1,34 @@
+// Dev page: the Meshy lumberjack through the game's Man interface: basic, Professional and Master gear, from the front
+// and the game camera's side; ?pose=run|chop|jump|slide|die:<why>|cheer, ?t=seconds. Not in the build.
+import { Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { loadLumberjack } from '../../src/game/render3d/lumberjack.ts'
+const q = new URLSearchParams(location.search)
+const pose = q.get('pose') ?? 'idle', T = Number(q.get('t') ?? 0.6)
+const views = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]
+const W = 256, H = 400
+const r = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+r.setSize(W * views.length, H); r.outputColorSpace = SRGBColorSpace; r.setScissorTest(true)
+document.body.append(r.domElement)
+const make = await loadLumberjack()
+views.forEach(([g, back], i) => {
+  const sc = new Scene(); sc.background = new Color('#fbf3e6')
+  sc.add(new HemisphereLight('#fff', '#a08060', 1.8))
+  const d = new DirectionalLight('#fff', 1.6); d.position.set(2, 4, 5); sc.add(d)
+  const m = make()
+  m.dress({ axe: g, helmet: g, boots: g })
+  if (q.get('shirt')) m.wear(q.get('shirt')!, q.get('pants') ?? '#2b4166')
+  if (pose === 'idle') m.idle()
+  else if (pose !== 'rest') { m.land(); m.run(7) }
+  if (pose === 'chop') m.swing()
+  if (pose === 'jump') m.jump()
+  if (pose === 'slide') m.slide(true)
+  if (pose.startsWith('die')) m.die(pose.split(':')[1])
+  if (pose === 'cheer') (m as unknown as { cheer(): void }).cheer()
+  for (let k = 0; k < T * 60; k++) m.update(1 / 60)
+  sc.add(m.root)
+  const cam = new PerspectiveCamera(32, W / H, 0.05, 50)
+  if (back) cam.position.set(3.2, 1.2, 1.2); else cam.position.set(0.9, 1.3, 4)
+  cam.lookAt(0, 0.95, 0)
+  r.setViewport(i * W, 0, W, H); r.setScissor(i * W, 0, W, H); r.render(sc, cam)
+})
+;(window as unknown as { ready: boolean }).ready = true

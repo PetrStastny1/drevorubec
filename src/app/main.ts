@@ -134,6 +134,7 @@ function show(next: Screen): void {
           </div>
           <button class="btn small ${resetArmed ? 'danger' : ''}" data-act="reset">${t(resetArmed ? 'resetSure' : 'resetProgress')}</button>
           <button class="btn small" data-act="back">${icon('arrowLeft')} ${t('back')}</button>
+          <p class="credits">${t('credits')}</p>
         </div>`)
       break
     case 'shop': {

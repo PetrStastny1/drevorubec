@@ -125,3 +125,5 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
 .item.set1 .pic { background: #f07a14; }
 .item.set2 .pic { background: #3f6b34; color: #e0a92a; }
+
+.credits { margin: 0.5rem 0 0; font-size: var(--text-s); opacity: 0.7; text-align: center; }
