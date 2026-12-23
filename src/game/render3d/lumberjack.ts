@@ -244,12 +244,12 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         else if (a.enabled && a.getEffectiveWeight() > 0) a.fadeOut(fade)
       }
     }
-    let fast = false, speedNow = 7
+    let fast = false, speedNow = 7, idling = false
     // legs that keep up with the walkway: at timeScale 1 a planted foot slides back at 2.7 m/s in Running and 3.8 m/s
     // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
     const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
-    const startRun = (fade: number) => { fast = speedNow > 6; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
+    const startRun = (fade: number) => { idling = false; fast = speedNow > 6; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
@@ -350,7 +350,9 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         if (biteT > 0) { biteT -= dt; dt *= 0.15 }
         if (swingLeft > 0) {
           swingLeft -= dt
-          if (swingLeft <= 0) { chopUp.fadeOut(0.12); spinUp.fadeOut(0.12); const up = legs()[1]!; up.reset(); up.time = legs()[0]!.time; up.setEffectiveWeight(1); up.fadeIn(0.12).play() }
+          // after the blow: back to the run, or to standing if he is waiting (at a hive)
+          if (swingLeft <= 0 && idling) only([idleA], 0.15)
+          else if (swingLeft <= 0) { chopUp.fadeOut(0.12); spinUp.fadeOut(0.12); const up = legs()[1]!; up.reset(); up.time = legs()[0]!.time; up.setEffectiveWeight(1); up.fadeIn(0.12).play() }
         }
         if (slideOn !== sliding) {
           sliding = slideOn
@@ -408,7 +410,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         only([a], 0.1)
       },
       bite() { biteT = 0.06 },
-      idle() { swingLeft = 0; sliding = slideOn = false; idleA.reset(); only([idleA], 0.25) },
+      idle() { swingLeft = 0; sliding = slideOn = false; idling = true; idleA.reset(); only([idleA], 0.25) },
       dress(g) {
         gearNow = { axe: MathUtils.clamp(g.axe, 0, 4), helmet: MathUtils.clamp(g.helmet, 0, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
         bonkT = -1

@@ -200,6 +200,8 @@ export class World {
   private themeKey = ''
   private theme: Theme = themeFor(0)
   private wasMenu = false
+  private heldFor = 0
+  private standing = false
   private clouds: InstancedMesh | null = null
   private cloudSeeds: { x: number; y: number; z: number; s: number }[] = []
   private birds: Mesh[] = []
@@ -1065,6 +1067,11 @@ export class World {
     if (menu && !this.wasMenu) m.idle()
     this.wasMenu = menu
     m.slide(bodyHeight(run) === LOW && !run.dead)
+    // held up (waiting at a hive, or at a log he has not chopped yet): he stops and stands instead of running on the spot
+    const held = !menu && !run.dead && !run.won && run.py <= 0.001 && run.pz >= run.stopAtZ - 0.01
+    this.heldFor = held ? this.heldFor + dt : 0
+    if (this.heldFor > 0.12 && !this.standing) { this.standing = true; m.idle() }
+    else if (!held && this.standing) { this.standing = false; if (!menu && !run.dead && !run.won) m.land() }
     m.update(dt)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
     if (this.coins) this.coins.visible = !run.dead && !replay
