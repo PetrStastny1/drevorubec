@@ -78,7 +78,8 @@ function show(next: Screen): void {
   const next1 = Math.min(save.unlocked, LEVEL_COUNT - 1)
   switch (next) {
     case 'title': {
-      const gift = dailyGift(save.dailyLast, save.dailyStreak, today())
+      // the first gift waits until the first level is done, so a new player starts by playing
+      const gift = save.unlocked > 0 ? dailyGift(save.dailyLast, save.dailyStreak, today()) : null
       render(`
         <div class="logo"><h1>${t('title')}</h1></div>
         <div class="stack">
@@ -173,10 +174,10 @@ function show(next: Screen): void {
       render(`
         <div class="card">
           <h2>${t(`die.${run.dead}`)}</h2>
-          <p class="tip">${t(`tip.${run.dead}`)}</p>
+          <p class="tip">${t(`${keyboard ? 'tipkey' : 'tip'}.${run.dead}`)}</p>
           ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
           ${platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
-          <p>${t('tapRetry')}</p>
+          <p>${t(keyboard ? 'keyRetry' : 'tapRetry')}</p>
           <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
         </div>`)
@@ -187,8 +188,8 @@ function show(next: Screen): void {
           <h2>${levelIdx + 1 >= LEVEL_COUNT ? t('allDone') : t('done')}</h2>
           ${starRow(lastStars, 'big')}
           <p class="tip">${t(`stars.${lastStars}`)}</p>
-          <div class="gain">${icon('coins', 'gold')} +${run.coins * (doubled ? 2 : 1)} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
-          ${platform.adsEnabled && run.coins > 0 && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double')}</button>` : ''}
+          <div class="gain">${icon('coins', 'gold')} +${run.coins + (doubled ? bonusCoins() : 0)} <span class="sep"></span> ${icon('axe')} ${t('woodGain', { n: run.wood })}</div>
+          ${platform.adsEnabled && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double', { n: bonusCoins() })}</button>` : ''}
           <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
           ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
           <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
@@ -249,13 +250,16 @@ async function secondChance(): Promise<void> {
   show('play')
 }
 
-/** Rewarded ad: this level's coins once more. */
+/** What the ad on the win card adds: the level's coins twice more, and never less than 50. */
+const bonusCoins = () => Math.max(50, run.coins * 2)
+
+/** Rewarded ad: more coins for this level. */
 async function doubleCoins(): Promise<void> {
   if (adRunning || doubled || !run.won) return
   adRunning = true
   let watched = false
   try { watched = await platform.rewarded(adHooks) } finally { adRunning = false }
-  if (watched) { doubled = true; save.coins += run.coins; writeSave(save); sound.win() }
+  if (watched) { doubled = true; save.coins += bonusCoins(); writeSave(save); sound.win() }
   show('won')
 }
 
@@ -366,9 +370,24 @@ function resize(): void {
 }
 
 let last = performance.now()
+/** Frame times while playing: if the phone cannot keep about 45 frames a second, the picture gets lighter once. */
+let perfTime = 0, perfFrames = 0, lowered = false
+function watchSpeed(dt: number): void {
+  if (lowered || screen !== 'play' || document.hidden || dt > 0.25) return
+  perfTime += dt
+  perfFrames++
+  if (perfTime > 3) {
+    if (perfFrames / perfTime < 45) { lowered = true; world.lowerQuality() }
+    perfTime = 0
+    perfFrames = 0
+  }
+}
+
 function frame(now: number): void {
-  const dt = Math.min(0.05, (now - last) / 1000)
+  const raw = (now - last) / 1000
+  const dt = Math.min(0.05, raw)
   last = now
+  if (!testMode) watchSpeed(raw)
   if (screen === 'play') {
     acc += dt
     while (acc >= DT) {
@@ -438,7 +457,7 @@ function updateHud(): void {
   if (hint) {
     hint.hidden = !run.hint
     if (run.hint) {
-      const html = `${icon(run.hint === 'chop' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : run.hint === 'slide' ? 'arrowBigDown' : 'moveHorizontal')} ${t(`${keyboard ? 'hintkey' : 'hint'}.${run.hint}`)}`
+      const html = `${icon(run.hint === 'chop' || run.hint === 'hive' ? 'hand' : run.hint === 'jump' ? 'arrowBigUp' : run.hint === 'slide' ? 'arrowBigDown' : 'moveHorizontal')} ${t(`${keyboard ? 'hintkey' : 'hint'}.${run.hint}`)}`
       if (hint.dataset.k !== run.hint) { hint.innerHTML = html; hint.dataset.k = run.hint }
     }
   }

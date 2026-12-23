@@ -110,3 +110,11 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 .gift-veil { position: fixed; inset: 0; background: rgba(20, 30, 20, 0.55); display: grid; place-items: center; z-index: 5; }
 .card.gift .giftpic { width: 84px; height: 84px; border-radius: 24px; background: var(--honey); display: grid; place-items: center; margin: 0 auto; animation: pop 400ms ease-out both; }
 .card.gift .giftpic .icon { width: 50px; height: 50px; color: var(--ink); }
+/* title: the lumberjack stands above the buttons (portrait) or beside them (landscape) */
+.layer.title { justify-content: flex-start; }
+.layer.title .stack { margin-top: auto; margin-bottom: 14px; }
+@media (orientation: landscape) {
+  .layer.title { align-items: flex-end; padding-right: max(48px, 8vw); }
+  .layer.title .logo { align-self: center; }
+  .layer.title .wood { align-self: flex-end; margin-right: 110px; }
+}

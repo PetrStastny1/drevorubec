@@ -186,3 +186,20 @@ test('on level 1 the tree creaks first and the hint says to dodge', () => {
   runUntil(run, (r) => !!r.dead || r.won)
   assert.equal(run.won, true)
 })
+
+test('the falling tree: from the middle lane either way out is safe', () => {
+  for (const way of ['left', 'right'] as const) {
+    const lv = { coins: [], place: 0, speed: 8, finish: 60, obs: [{ kind: 'tree' as const, z: 30, len: 1, lanes: 7, warn: true, tutorial: false, phase: 0 }] }
+    const run = startRun(lv)
+    runUntil(run, (r) => r.obs[0]!.triggered || !!r.dead)
+    step(run, way)
+    runUntil(run, (r) => !!r.dead || r.won)
+    assert.equal(run.won, true, `dodging ${way}`)
+  }
+})
+
+test('level 5: waiting at the first hive says what to do', () => {
+  const run = startRun(levels()[4]!)
+  runUntil(run, (r) => r.hint === 'hive' || !!r.dead || r.won, (r) => botAct(r))
+  assert.equal(run.hint, 'hive')
+})

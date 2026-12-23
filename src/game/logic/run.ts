@@ -11,6 +11,8 @@ const CHOP_BUFFER = 0.22
 export const HIVE_CYCLE = 2.6
 /** Length of the falling tree from its foot to the top of its crown. */
 export const TREE_LEN = 10.4
+/** How long after landing the tree still crushes; then it slides off the walkway. */
+export const TREE_CRUSH = 0.06
 /** Spill: how far ahead the log starts to roll, in seconds of running, and how long it rolls. */
 export const SPILL_LEAD = 0.85
 export const SPILL_ROLL = 0.35
@@ -29,7 +31,7 @@ export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0 }
 
 export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
 export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing'
-export type Hint = 'chop' | 'jump' | 'dodge' | 'slide'
+export type Hint = 'chop' | 'jump' | 'dodge' | 'slide' | 'hive'
 
 export interface ObState {
   ob: Ob
@@ -38,6 +40,8 @@ export interface ObState {
   t0: number
   triggered: boolean
   landed: boolean
+  /** When the falling tree landed. */
+  landedAt: number
   /** Falling tree: base and tip of the trunk on the path. */
   baseX: number
   baseZ: number
@@ -99,7 +103,7 @@ export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR)
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
     dead: null, won: false, wood: 0, coins: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
-    obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
+    obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
   }
 }
 
@@ -320,12 +324,12 @@ function hazards(run: Run): void {
         }
         break
       case 'pile':
-        if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 1.1)
-          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile', s); if (run.dead) return }
+        if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 0.95)
+          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 0.9) { hit(run, 'pile', s); if (run.dead) return }
         break
       case 'spill': {
-        if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 1.1)
-          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'pile', s); if (run.dead) return }
+        if (run.pz > o.z - 0.75 && run.pz < o.z + 0.7 && run.py < 0.95)
+          for (let l = -1; l <= 1; l++) if (o.lanes & laneBit(l) && Math.abs(run.px - l * LANE_W) < 0.9) { hit(run, 'pile', s); if (run.dead) return }
         if (!s.triggered && o.z - run.pz < run.level.speed * SPILL_LEAD) {
           s.triggered = true
           s.t0 = run.t
@@ -334,7 +338,7 @@ function hazards(run: Run): void {
         // the rolled log lies across the free lane once it has rolled most of the way
         if (s.triggered && run.t - s.t0 > SPILL_ROLL * 0.6 && run.pz > o.z - 0.75 && run.pz < o.z + 0.75 && run.py < 0.62) {
           const free = 7 & ~o.lanes
-          for (let l = -1; l <= 1; l++) if (free & laneBit(l) && Math.abs(run.px - l * LANE_W) < 1.05) { hit(run, 'spill', s); if (run.dead) return }
+          for (let l = -1; l <= 1; l++) if (free & laneBit(l) && Math.abs(run.px - l * LANE_W) < 0.95) { hit(run, 'spill', s); if (run.dead) return }
         }
         break
       }
@@ -375,8 +379,11 @@ function hazards(run: Run): void {
           // the first time, say what to do while it falls
           if (o.tutorial && !run.hint) run.hint = 'dodge'
         }
-        if (s.triggered && treeFall(run, s) >= 1) s.landed = true
-        if (s.landed && !s.done && run.py < 1 && segDist(run.px, run.pz, s.baseX, s.baseZ, s.tipX, s.tipZ) < 0.75) {
+        if (s.triggered && !s.landed && treeFall(run, s) >= 1) { s.landed = true; s.landedAt = run.t }
+        // it crushes what is under it as it lands, then breaks through the rail and tumbles off the walkway,
+        // so dodging either way is safe and nothing is left lying across the other lanes
+        if (s.landed && run.t - s.landedAt > TREE_CRUSH) s.broke = true
+        if (s.landed && !s.broke && !s.done && run.py < 1 && segDist(run.px, run.pz, s.baseX, s.baseZ, s.tipX, s.tipZ) < 0.75) {
           hit(run, 'tree', s)
           if (run.dead) return
         }
@@ -394,11 +401,16 @@ function hazards(run: Run): void {
 
 function tutorial(run: Run): void {
   // a hint that was not followed goes away once the obstacle is behind
-  if (run.hint && !run.obs.some((s) => s.ob.tutorial && s.ob.z - run.pz > -0.6 && !(s.ob.kind === 'log' && s.done))) run.hint = null
+  if (run.hint && !run.obs.some((s) => s.ob.tutorial && s.ob.z - run.pz > -0.6 && !((s.ob.kind === 'log' || s.ob.kind === 'hive') && s.done))) run.hint = null
   if (run.hint) return
   for (const s of run.obs) {
     const o = s.ob
     if (!o.tutorial || s.triggered || o.kind === 'tree') continue
+    if (o.kind === 'hive') {
+      // shown while you wait at the hive, until it is chopped
+      if (o.z - run.pz < 4) { s.triggered = true; run.hint = 'hive'; return }
+      continue
+    }
     const dz = o.z - run.pz
     // shown about a second ahead, while the run keeps its pace
     if (dz <= 0.5 || dz >= run.level.speed * 1.1) continue

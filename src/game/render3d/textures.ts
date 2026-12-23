@@ -49,6 +49,32 @@ export function boardTexture(): Texture {
   return done(c)
 }
 
+/** A plank gone soft: the board grain with dark cracks and a few green moss spots. */
+export function crackTexture(): Texture {
+  const base = boardTexture()
+  const src = base.image as HTMLCanvasElement
+  const [c, g] = canvas(512, 64)
+  g.drawImage(src, 0, 0)
+  const r = rng(23)
+  g.strokeStyle = 'rgba(35,25,15,0.85)'
+  for (let i = 0; i < 7; i++) {
+    g.lineWidth = 1.5 + r() * 1.5
+    let x = r() * 512, y = r() * 64
+    g.beginPath()
+    g.moveTo(x, y)
+    for (let k = 0; k < 6; k++) { x += 10 + r() * 22; y += (r() - 0.5) * 18; g.lineTo(x, y) }
+    g.stroke()
+  }
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = `rgba(90,120,50,${0.35 + r() * 0.3})`
+    g.beginPath()
+    g.ellipse(r() * 512, r() * 64, 6 + r() * 10, 3 + r() * 5, r() * 3, 0, Math.PI * 2)
+    g.fill()
+  }
+  base.dispose()
+  return done(c)
+}
+
 /** White birch bark with black dashes: logs read at a glance against the brown boards. */
 export function birchTexture(): Texture {
   const [c, g] = canvas(256, 128)

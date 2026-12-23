@@ -8,7 +8,6 @@ import heart from 'lucide-static/icons/heart.svg?raw'
 import gift from 'lucide-static/icons/gift.svg?raw'
 import shirt from 'lucide-static/icons/shirt.svg?raw'
 import check from 'lucide-static/icons/check.svg?raw'
-import coins from 'lucide-static/icons/coins.svg?raw'
 import footprints from 'lucide-static/icons/footprints.svg?raw'
 import hardHat from 'lucide-static/icons/hard-hat.svg?raw'
 import store from 'lucide-static/icons/store.svg?raw'
@@ -27,6 +26,9 @@ import star from 'lucide-static/icons/star.svg?raw'
 import treePine from 'lucide-static/icons/tree-pine.svg?raw'
 import volume2 from 'lucide-static/icons/volume-2.svg?raw'
 import volumeX from 'lucide-static/icons/volume-x.svg?raw'
+
+/** A gold coin with a little pine stamped on it (drawn here, so it reads as a coin, not a chain link). */
+const coins = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc63a" stroke="#a86e00" stroke-width="2"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#d89a10" stroke-width="1.5"/><path d="M12 7.5l3 4.2h-1.6l2.2 3.3H8.4l2.2-3.3H9z" fill="#a86e00"/></svg>'
 
 const ICONS = { gift, shirt, clapperboard, heart, arrowBigDown, arrowBigUp, arrowLeft, axe, check, coins, footprints, hardHat, store, chevronLeft, chevronRight, hand, house, lock, map, moveHorizontal, pause, play, rotateCcw, settings, star, treePine, volume2, volumeX }
 export type IconName = keyof typeof ICONS

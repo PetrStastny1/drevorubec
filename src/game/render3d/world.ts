@@ -7,8 +7,8 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng } from '../logic/levels.ts'
-import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
-import { barkTexture, birchTexture, boardTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
+import { baitX, bodyHeight, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
+import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import { loadMan, type Man } from './man.ts'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
@@ -97,7 +97,7 @@ export class World {
 
   async load(): Promise<void> {
     this.makeMan = await loadMan()
-    this.tex = { board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
+    this.tex = { crack: crackTexture(), board: boardTexture(), birch: birchTexture(), bark: barkTexture(), mist: mistTexture(), rings: ringsTexture(), sign: signTexture(t('finish')) }
     const bark = this.tex.bark.clone(); bark.repeat.set(2, 14); bark.needsUpdate = true
     const stringer = this.tex.bark.clone(); stringer.repeat.set(1, 30); stringer.needsUpdate = true
     this.mats = {
@@ -119,8 +119,10 @@ export class World {
       chip: new MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.8 }),
       chipDark: new MeshStandardMaterial({ color: '#3a3330', roughness: 0.8 }),
       sign: new MeshStandardMaterial({ map: this.tex.sign, roughness: 0.8 }),
-      rot: new MeshStandardMaterial({ map: this.tex.board, color: '#8f9a6a', roughness: 1 }),
+      rot: new MeshStandardMaterial({ map: this.tex.crack, color: '#8f9a6a', roughness: 1 }),
       leafGreen: new MeshLambertMaterial({ color: '#3f8a3a', flatShading: true }),
+      rotHint: new MeshStandardMaterial({ map: this.tex.crack, color: '#b8b48c', roughness: 1 }),
+      rim: new MeshBasicMaterial({ color: '#2a1a10' }),
       stone: new MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }),
       logDeck: new MeshStandardMaterial({ map: this.tex.bark, color: '#ffffff', roughness: 0.9 }),
       gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
@@ -137,6 +139,7 @@ export class World {
   private drift: Drift = 'leaves'
   private themeKey = ''
   private theme: Theme = themeFor(0)
+  private wasMenu = false
   private clothes: [string, string] = ['#9e1009', '#2f4a6b']
 
   private buildSky(): void {
@@ -259,6 +262,14 @@ export class World {
   }
 
   // ---------- per level ----------
+  /** For slow phones: fewer pixels and no shadows. */
+  lowerQuality(): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))
+    this.renderer.shadowMap.enabled = false
+    this.sun.castShadow = false
+    this.scene.traverse((o) => { const m = (o as Mesh).material as Material | Material[] | undefined; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true })
+  }
+
   /** The shirt and trousers to put on the lumberjack from the next build on. */
   wear(shirt: string, pants: string): void {
     this.clothes = [shirt, pants]
@@ -266,6 +277,7 @@ export class World {
   }
 
   build(run: Run): void {
+    this.wasMenu = false
     const index = Math.max(0, levels().indexOf(run.level))
     this.applyTheme(themeFor(index), 7 + index * 131)
     this.scene.remove(this.level)
@@ -302,7 +314,7 @@ export class World {
       q.setFromAxisAngle(UP, yaw)
       const tone = col.set(tones[Math.floor(r() * tones.length)]!).multiplyScalar(0.9 + r() * 0.2).clone()
       const dy = track === 'stone' ? (r() - 0.5) * 0.04 : 0
-      if (!rotMask || !run.seenRotten) {
+      if (!rotMask) {
         boards.push(new Matrix4().compose(new Vector3((r() - 0.5) * 0.08, deckY + dy, zc), q, new Vector3(HALF * 2 - 0.1, thick, depth)))
         colors.push(tone)
       } else {
@@ -321,7 +333,8 @@ export class World {
     im.receiveShadow = true
     this.level.add(im)
     if (rotBoards.length) {
-      const rm = new InstancedMesh(boardGeo, this.mats.rot, rotBoards.length)
+      // before the first broken plank only a hint: a little greyer and greener, with cracks; after it, plainly rotten
+      const rm = new InstancedMesh(boardGeo, run.seenRotten ? this.mats.rot : this.mats.rotHint, rotBoards.length)
       rotBoards.forEach((b, i) => rm.setMatrixAt(i, b))
       rm.receiveShadow = true
       this.level.add(rm)
@@ -431,8 +444,13 @@ export class World {
     inst(new BoxGeometry(1, 1, 1), this.mats.stone, stones, true)
     inst(new BoxGeometry(1, 1, 1), this.mats.iron, steel)
 
-    // broken ends at the gaps
+    // broken ends at the gaps, with a dark torn edge so a gap reads on every track
     for (const g of gaps) {
+      for (const z of [g.z, g.z + g.len]) {
+        const rim = new Mesh(new BoxGeometry(HALF * 2, 0.16, 0.12), this.mats.rim)
+        rim.position.set(0, -0.05, z)
+        this.level.add(rim)
+      }
       for (const [z, dir] of [[g.z, 1], [g.z + g.len, -1]] as const) {
         for (let i = 0; i < 3; i++) {
           const b = new Mesh(boardGeo, track === 'logs' ? this.mats.logDeck : deckMat)
@@ -771,6 +789,9 @@ export class World {
     m.root.position.set(X(run.px), Math.max(run.py, -30), run.pz)
     m.root.rotation.set(0, run.veering ? -0.6 : 0, 0)
     m.run(run.level.speed)
+    // on the menus he stands and faces you; a new level builds him afresh, running
+    if (menu && !this.wasMenu) m.idle()
+    this.wasMenu = menu
     m.slide(bodyHeight(run) === LOW && !run.dead)
     m.update(dt)
 
@@ -833,7 +854,19 @@ export class World {
         pivot.rotation.set(0, 0, 0)
         pivot.rotateY(yaw)
         pivot.rotateX(k * k * 1.53 + wob)
-        if (k >= 1 && !(pivot.userData.thud)) { pivot.userData.thud = true; this.shake = Math.max(this.shake, 0.3) }
+        if (k >= 1 && !(pivot.userData.thud)) {
+          pivot.userData.thud = true
+          this.shake = Math.max(this.shake, 0.3)
+          this.burst(new Vector3(X(s.tipX * 0.7 + s.baseX * 0.3), 0.4, s.tipZ * 0.7 + s.baseZ * 0.3), 18, this.mats.chip, 1.6)
+        }
+        // through the rail and off the walkway: it slides sideways and drops into the mist
+        if (s.broke) {
+          const e = t - s.landedAt - TREE_CRUSH
+          pivot.position.y -= e * e * 14
+          pivot.position.x += (s.baseX < 0 ? 1 : -1) * X(1) * e * 3
+          pivot.rotateZ((s.baseX < 0 ? -1 : 1) * Math.min(1.2, e * 2))
+          pivot.visible = e < 2.5
+        }
       } else if (o.kind === 'tree' && o.warn) {
         // a faint creak before it falls: the near trees sway a little
         for (const p of v.parts) p.rotation.x = Math.sin(this.time * 2 + o.z) * 0.01
@@ -914,8 +947,9 @@ export class World {
       look = look.lerp(new Vector3(X(run.px), py + 0.9, run.pz), k)
     }
     if (menu) {
-      target = new Vector3(Math.sin(this.time * 0.2) * 1.2, 3.6, run.pz - 6)
-      look = new Vector3(0, 1.2, run.pz + 10)
+      // in front of him, a little below his face, swaying slowly; he stands in the upper half, above the buttons
+      target = new Vector3(X(run.px) + Math.sin(this.time * 0.25) * 0.8, 1.5, run.pz + 4.4)
+      look = new Vector3(X(run.px) + (portrait ? 0 : 2.2), portrait ? 0.35 : 1.1, run.pz)
     }
     if (CLOSE) {
       target = SIDE ? new Vector3(X(run.px) - 3.2, 1.6, run.pz + 0.2) : new Vector3(X(run.px) - 1.6, 1.9, run.pz - 2.6)

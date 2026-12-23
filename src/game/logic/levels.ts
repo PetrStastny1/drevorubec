@@ -83,7 +83,7 @@ function handmade(): Level[] {
     // 4: an iron log throws the axe back: jump it. The tree falls again, this time it creaks first.
     lv(3, 7.4, 140, [log(20), log(34), iron(50), gap(66), tree(86, true), pile(104, C | R), iron(118), log(130)]),
     // 5: a hive across the whole path: chop only while the swarm is away.
-    lv(4, 7.8, 136, [log(20), gap(34), bait(50, L), hive(70), pile(88, L | C), iron(102), tree(116, true), log(128)]),
+    lv(4, 7.8, 136, [log(20), gap(34), bait(50, L), ob('hive', 70, { tutorial: true }), pile(88, L | C), iron(102), tree(116, true), log(128)]),
     // 6: the pile you dodge spills a log into your lane: jump it.
     lv(5, 8, 136, [log(20), gap(34), pile(48, L | C), log(62), spill(80, C | R), gap(98), log(112), lure(126), gap(128)]),
   ]
