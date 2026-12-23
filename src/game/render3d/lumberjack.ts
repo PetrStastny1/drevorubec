@@ -23,6 +23,8 @@ const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
 const GRIP = fit('grip', [2.4, 2])
 // share of the walkway's speed the feet keep up with (1: no sliding at all)
 const STRIDE = fit('stride', [0.8])[0]!
+// in a jump: how much the stride slows (share of the run's), and how much of the jump clip's tuck goes on top
+const LEAP = fit('leap', [0.3, 0.35])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -244,7 +246,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         else if (a.enabled && a.getEffectiveWeight() > 0) a.fadeOut(fade)
       }
     }
-    let fast = false, speedNow = 7, idling = false
+    let fast = false, speedNow = 7, idling = false, airborne = false
     // legs that keep up with the walkway: at timeScale 1 a planted foot slides back at 2.7 m/s in Running and 3.8 m/s
     // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
     const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
@@ -382,7 +384,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       },
       run(speed) {
         speedNow = speed
-        for (const a of legs()) a.timeScale = stride(speed)
+        if (!airborne) for (const a of legs()) a.timeScale = stride(speed)
       },
       swing(dur) {
         const spinNow = chopN++ % 5 === 4
@@ -397,8 +399,16 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         a.fadeIn(0.06).play()
       },
       // the jump clip stretched over the whole time in the air: no frozen end pose to glide in before he lands
-      jump(air) { held = false; swingLeft = 0; jump.reset(); jump.timeScale = air ? jumpClip.duration / air : 1.4; only([jump], 0.04) },
-      land() { held = false; swingLeft = 0; sliding = slideOn = false; startRun(0.06) },
+      // a running leap: the stride carries on through the air, slowed right down, with a touch of the jump clip's
+      // tuck on top; so there is no frozen pose to glide in, and on landing the legs simply speed up again
+      jump(air) {
+        held = false; swingLeft = 0; airborne = true
+        if (!sliding) startRun(0.05)
+        jump.reset(); jump.timeScale = air ? jumpClip.duration / air : 1.4
+        jump.enabled = true; jump.setEffectiveWeight(LEAP[1]!); jump.play()
+        for (const a of legs()) a.timeScale = stride(speedNow) * LEAP[0]!
+      },
+      land() { held = false; swingLeft = 0; sliding = slideOn = false; airborne = false; if (jump.isScheduled()) jump.fadeOut(0.08); startRun(0.06) },
       die(why) {
         held = true
         swingLeft = 0
@@ -424,7 +434,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       slide(on) { slideOn = on },
       bonk(last) { bonkT = 0; bonkLast = last },
     }
-    ;(man as Man & { probe(): unknown }).probe = () => legs().map((x) => ({ run: x.isRunning(), w: +x.getEffectiveWeight().toFixed(2), en: x.enabled, ts: +x.timeScale.toFixed(2) }))
+    ;(man as Man & { probe(): unknown }).probe = () => all.filter((x) => x.isScheduled()).map((x) => `${x.getClip().name}:${x.getEffectiveWeight().toFixed(2)}${x.paused ? 'P' : ''}@${x.timeScale.toFixed(2)}`).join(' ')
     ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
     man.dress(gearNow)
     return man

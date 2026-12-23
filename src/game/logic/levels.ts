@@ -1,5 +1,5 @@
 // Level recipes. The path runs along +z; lanes are -1 left, 0 centre, 1 right (bitmask 1, 2, 4).
-export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure' | 'branch' | 'drop' | 'swing' | 'barrel'
+export type Kind = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bait' | 'hive' | 'spill' | 'lure' | 'branch' | 'drop' | 'swing' | 'barrel' | 'bear' | 'beaver' | 'seesaw' | 'rolltree'
 
 export interface Ob {
   kind: Kind
@@ -43,6 +43,14 @@ const branch = (z: number, tutorial = false) => ob('branch', z, { tutorial })
 const drop = (z: number) => ob('drop', z)
 /** A log on two ropes swinging across the path. */
 const swingLog = (z: number, phase: number) => ob('swing', z, { phase })
+/** A bear asleep across the whole path, looking like a log: chop it and it wakes; jump it. */
+const bear = (z: number) => ob('bear', z)
+/** A beaver gnawing the post beside an edge lane: the planks of that lane give way just before you get there. */
+const beaver = (z: number, side: -1 | 1) => ob('beaver', z, { lanes: side < 0 ? 1 : 4, len: BEAVER_LEN })
+/** A seesaw sticking into an edge lane with a log on its far end, outside the railing: step on it and the log comes down on you. */
+const seesaw = (z: number, side: -1 | 1) => ob('seesaw', z, { lanes: side < 0 ? 1 : 4 })
+/** A tree that falls across the path, then rolls at you. */
+const rolltree = (z: number) => ob('rolltree', z)
 /** A barrel standing in a lane; as you come near it starts rolling at you and bounces over into your lane. */
 const barrel = (z: number, lane: number) => ob('barrel', z, { lanes: lane })
 
@@ -50,7 +58,14 @@ const barrel = (z: number, lane: number) => ob('barrel', z, { lanes: lane })
 /** The rolling barrel: how fast it rolls (m/s) and how many seconds of your run ahead it sets off. */
 export const BARREL_V = 3.2
 export const BARREL_LEAD = 2.2
-export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16, barrel: 50 }
+export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16, barrel: 50, bear: 999, beaver: 999, seesaw: 999, rolltree: 999 }
+/** From this level some rotten planks are disguised as sound ones (only three little white mushrooms give them away). */
+export const SHROOMS_FROM = 999
+/** How long the beaver's hole is, and the seesaw's seconds between stepping on it and the log landing on you. */
+export const BEAVER_LEN = 2.4
+export const SEESAW_FLIGHT = 0.55
+/** The rolling tree: seconds it takes to fall across the path before it starts rolling at you. */
+export const ROLLTREE_FALL = 0.45
 const log = (z: number, tutorial = false) => ob('log', z, { tutorial })
 const iron = (z: number) => ob('iron', z)
 const gap = (z: number, len = 2.6, tutorial = false) => ob('gap', z, { len, tutorial })
@@ -102,7 +117,7 @@ export function coinsFor(level: Level): Coin[] {
   const laneOf = (mask: number) => (mask & 1 ? -1 : mask & 4 ? 1 : 0)
   for (const o of level.obs) {
     switch (o.kind) {
-      case 'log': case 'iron': row(o.z, COIN_HIGH); break
+      case 'log': case 'iron': case 'bear': row(o.z, COIN_HIGH); break
       case 'gap': row(o.z + o.len / 2, COIN_HIGH - 0.3); break
       case 'pile': row(o.z, COIN_HIGH + 0.1, o.lanes); break
       case 'spill': trail(o.z - 6, o.z - 3, laneOf(7 & ~o.lanes)); row(o.z, COIN_HIGH, 7 & ~o.lanes); break
@@ -115,6 +130,10 @@ export function coinsFor(level: Level): Coin[] {
       case 'drop': row(o.z, COIN_HIGH - 0.2, 2); break
       case 'swing': row(o.z - 4, COIN_LOW); break
       // up where a jump over the rolling barrel peaks, at about the spot it reaches you
+      // the beaver's lane: coins along it, so the greedy keep to it
+      case 'beaver': trail(o.z - 3, o.z + 1.5, laneOf(o.lanes)); break
+      case 'seesaw': row(o.z, COIN_HIGH, o.lanes); break
+      case 'rolltree': row(o.z - BARREL_V * (level.speed * BARREL_LEAD) / (level.speed + BARREL_V) - 1, COIN_HIGH); break
       case 'barrel': row(o.z - BARREL_V * (level.speed * BARREL_LEAD) / (level.speed + BARREL_V) - 1.5, COIN_HIGH, 2); break
       case 'lure': out.push({ z: o.z + 3.2 - 0.32 * level.speed, lane: 0, y: COIN_HIGH }); break
     }
@@ -144,9 +163,9 @@ export function generate(i: number): Level {
     const open = (Object.entries(FIRST) as [Kind, number][]).filter(([, from]) => i + 1 >= from).map(([nk]) => nk)
     const firstHere = open.find((nk) => i + 1 === FIRST[nk] && !level.obs.some((o) => o.kind === nk))
     if (firstHere && level.obs.length === 2) k = firstHere
-    else if (q < 0.08 * open.length && k !== 'tree' && k !== 'hive') k = open[Math.floor(q / 0.08)]!
+    else if (q < Math.min(0.45, 0.08 * open.length) && k !== 'tree' && k !== 'hive') k = open[Math.floor((q / Math.min(0.45, 0.08 * open.length)) * open.length)]!
     if (k === last && (k === 'swing' || k === 'drop')) k = 'branch'
-    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' || k === 'barrel' ? 18 : 12
+    const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' || k === 'barrel' || k === 'rolltree' ? 18 : k === 'beaver' || k === 'seesaw' ? 14 : 12
     if (z + need > level.finish - 8) break
     const lane = 1 << Math.floor(r() * 3)
     const free = 1 << Math.floor(r() * 3)
@@ -161,7 +180,7 @@ export function generate(i: number): Level {
         break
       }
       case 'pile': level.obs.push(pile(z, 7 & ~free)); break
-      case 'rot': level.obs.push(rot(z, lane)); break
+      case 'rot': { const p = rot(z, lane); if (i + 1 >= SHROOMS_FROM && (i + 1 === SHROOMS_FROM || r() < 0.6)) p.phase = 1; level.obs.push(p); break }
       case 'bait': level.obs.push(bait(z, lane)); break
       case 'tree': r(); level.obs.push(tree(z + 6, true)); treeDone = true; z += 12; break
       case 'hive': level.obs.push(hive(z + 2)); hiveDone = true; z += 10; break
@@ -170,6 +189,10 @@ export function generate(i: number): Level {
       case 'drop': level.obs.push(drop(z)); break
       case 'swing': level.obs.push(swingLog(z + 2, r() * Math.PI * 2)); z += 4; break
       case 'barrel': level.obs.push(barrel(z + 8, lane)); z += 8; break
+      case 'bear': level.obs.push(bear(z)); break
+      case 'beaver': level.obs.push(beaver(z + 2, r() < 0.5 ? -1 : 1)); z += 2; break
+      case 'seesaw': level.obs.push(seesaw(z, r() < 0.5 ? -1 : 1)); break
+      case 'rolltree': level.obs.push(rolltree(z + 10)); z += 10; break
     }
     last = k
     z += level.speed * gapSec + r() * 4

@@ -1,5 +1,5 @@
 // The run: pure, deterministic rules at a fixed 60 Hz step. No DOM, no clock, no randomness.
-import { BARREL_LEAD, BARREL_V, type Coin, type Level, type Ob } from './levels.ts'
+import { BARREL_LEAD, BARREL_V, ROLLTREE_FALL, SEESAW_FLIGHT, type Coin, type Level, type Ob } from './levels.ts'
 
 export const DT = 1 / 60
 export const LANE_W = 1.6
@@ -32,7 +32,7 @@ export interface Gear { axe: number; helmet: number; boots: number; magnet: numb
 export const NO_GEAR: Gear = { axe: 0, helmet: 0, boots: 0, magnet: 0, luck: 0, wind: 0 }
 
 export type Act = 'none' | 'chop' | 'jump' | 'left' | 'right' | 'slide'
-export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun' | 'barrel'
+export type Death = 'log' | 'iron' | 'gap' | 'pile' | 'rot' | 'tree' | 'bees' | 'hive' | 'spill' | 'branch' | 'swing' | 'ironrun' | 'barrel' | 'bear' | 'beaver' | 'seesaw' | 'rolltree'
 export type Hint = 'chop' | 'jump' | 'dodge' | 'slide' | 'hive'
 
 export interface ObState {
@@ -61,7 +61,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland' | 'barrel'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland' | 'barrel' | 'bearwake' | 'beaver' | 'seesaw' | 'rolltree'
 
 export interface Run {
   level: Level
@@ -108,6 +108,8 @@ export interface Run {
   sinking: boolean
   /** He ran off the edge of a gap: he goes down, however fast he runs. */
   falling: boolean
+  /** What the fall was into, if not a plain gap or a rotten plank (the beaver's hole). */
+  fallWhy: Death | null
   /** Events since the renderer last read them. */
   events: RunEvent[]
 }
@@ -125,6 +127,7 @@ export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR)
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
     sinking: false,
     falling: false,
+    fallWhy: null,
   }
 }
 
@@ -253,7 +256,7 @@ function move(run: Run, dt: number): void {
     run.vy = 0
   }
   if (run.veering && run.px < -3.6 && run.py < -0.6) return die(run, 'bees')
-  if (run.py < -1.2) return die(run, run.veering ? 'bees' : run.sinking ? 'rot' : 'gap')
+  if (run.py < -1.2) return die(run, run.veering ? 'bees' : run.sinking ? 'rot' : run.fallWhy ?? 'gap')
   if (run.pz >= run.level.finish) {
     run.won = true
     run.events.push('win')
@@ -268,6 +271,11 @@ function onGround(run: Run): boolean {
     const o = s.ob
     if (o.kind === 'gap' && run.pz > o.z + 0.25 && run.pz < o.z + o.len - 0.25) {
       if (run.py <= 0.02) run.falling = true
+      return false
+    }
+    // the beaver's lane, once its planks have gone
+    if (o.kind === 'beaver' && s.broke && (o.lanes & laneBit(nearestLane(run))) && run.pz > o.z + 0.25 && run.pz < o.z + o.len - 0.25) {
+      if (run.py <= 0.02) { run.falling = true; run.fallWhy = 'beaver' }
       return false
     }
     if (o.kind === 'rot' && (o.lanes & laneBit(nearestLane(run))) && run.pz > o.z + 0.3 && run.pz < o.z + o.len - 0.3) {
@@ -293,7 +301,7 @@ function tryChop(run: Run): boolean {
     const dz = o.z - run.pz
     let reachable = false
     const reach = REACH + 0.5 * run.gear.axe
-    if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive') reachable = dz > 0.2 && dz < reach
+    if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive' || o.kind === 'bear') reachable = dz > 0.2 && dz < reach
     if (o.kind === 'bait') reachable = dz > 0.2 && dz < reach + 0.5 && Math.abs(baitX(o) - run.px) < 2
     if (reachable && dz < bestDz) { best = s; bestDz = dz }
   }
@@ -316,6 +324,13 @@ function tryChop(run: Run): boolean {
       best.done = true
       best.t0 = run.t
       die(run, 'iron')
+      break
+    case 'bear':
+      // that was no log: the axe wakes a bear, and it sweeps him off the walkway
+      best.triggered = true
+      best.t0 = run.t
+      run.events.push('bearwake')
+      die(run, 'bear')
       break
     case 'bait':
       stung(run, best)
@@ -365,8 +380,10 @@ function hazards(run: Run): void {
     switch (o.kind) {
       case 'log':
       case 'iron':
+      case 'bear':
         if (!s.done && run.pz > o.z - 0.55 && run.pz < o.z + 0.5 && run.py < 0.62) {
           if (o.kind === 'iron') return die(run, 'ironrun')
+          if (o.kind === 'bear') { s.triggered = true; s.t0 = run.t; run.events.push('bearwake'); return die(run, 'bear') }
           hit(run, 'log', s)
           if (run.dead) return
         }
@@ -399,6 +416,43 @@ function hazards(run: Run): void {
         }
         const under = o.kind === 'drop' ? dropUnder(s, run.t) : BRANCH_LOW
         if (Math.abs(run.pz - o.z) < 0.45 && run.py + bodyHeight(run) > under) { hit(run, 'branch', s); if (run.dead) return }
+        break
+      }
+      case 'beaver': {
+        // the planks of its lane give way half a second before you would reach them
+        if (!s.broke && o.z - run.pz < run.level.speed * 0.5) {
+          s.broke = true
+          s.t0 = run.t
+          run.events.push('beaver')
+        }
+        break
+      }
+      case 'seesaw': {
+        // stepping on its end, in its lane, catapults the log; it comes down on you a moment later, wherever you are
+        const inLane = (o.lanes & laneBit(nearestLane(run))) !== 0
+        if (!s.triggered && inLane && run.py <= 0.02 && run.pz > o.z - 0.45 && run.pz < o.z + 0.45) {
+          s.triggered = true
+          s.t0 = run.t
+          run.events.push('seesaw')
+        }
+        if (s.triggered && !s.done && run.t - s.t0 >= SEESAW_FLIGHT) { hit(run, 'seesaw', s); if (run.dead) return }
+        break
+      }
+      case 'rolltree': {
+        const v = run.level.speed
+        if (!s.triggered && o.z - run.pz < v * BARREL_LEAD) {
+          s.triggered = true
+          s.t0 = run.t
+          s.bz = o.z
+          run.events.push('rolltree')
+        }
+        if (s.triggered && !s.done) {
+          const age = run.t - s.t0
+          // it falls across the path, then rolls at you; lying or rolling, it has to be jumped
+          s.bz = o.z - BARREL_V * Math.max(0, age - ROLLTREE_FALL)
+          if (age > ROLLTREE_FALL * 0.7 && Math.abs(run.pz - s.bz) < 0.6 && run.py < 0.85) { hit(run, 'rolltree', s); if (run.dead) return }
+          if (s.bz < run.pz - 4) s.done = true
+        }
         break
       }
       case 'barrel': {
@@ -532,7 +586,7 @@ export function revive(run: Run): boolean {
   for (const s of run.obs) {
     const o = s.ob
     if (o.z + o.len < run.pz - 2 || o.z > run.pz + 4) continue
-    if (o.kind === 'gap' || o.kind === 'rot') { run.pz = Math.max(run.pz, o.z + o.len + 0.4); s.broke = false; run.sinking = false; run.falling = false }
+    if (o.kind === 'gap' || o.kind === 'rot' || (o.kind === 'beaver' && s.broke)) { run.pz = Math.max(run.pz, o.z + o.len + 0.4); if (o.kind !== 'beaver') s.broke = false; run.sinking = false; run.falling = false; run.fallWhy = null }
     if (!s.done) { s.done = true; s.t0 = run.t }
     s.triggered = true
   }

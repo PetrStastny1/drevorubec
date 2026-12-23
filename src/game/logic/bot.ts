@@ -1,6 +1,6 @@
 // A simple player that proves every level can be finished: the same gestures a person makes, at the last safe moment.
 import { LANE_W, laneBit, segDist, swarmHome, swingAhead, hivePhase, step, startRun, NO_GEAR, TALL, type Act, type Gear, type Run } from './run.ts'
-import { BARREL_V, type Level } from './levels.ts'
+import { BARREL_V, ROLLTREE_FALL, type Level } from './levels.ts'
 
 export function botAct(run: Run): Act {
   for (const s of run.obs) {
@@ -9,7 +9,7 @@ export function botAct(run: Run): Act {
     // a tap a little before the log is in reach waits for it, as players tap
     if (o.kind === 'log' && !s.done && dz > 0.3 && dz < 2.9 + 0.15 * run.level.speed) return 'chop'
     // jump in the middle of the safe window, as a player who has learnt it would, not at the last moment
-    if (o.kind === 'iron' && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
+    if ((o.kind === 'iron' || o.kind === 'bear') && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
     // a gap now drops you if you run onto it, at any speed: jump a little before the edge, as a player would
     if (o.kind === 'gap' && dz > -0.1 && dz < Math.max(1.0, Math.min(0.3 * run.level.speed, 0.62 * run.level.speed - o.len + 0.3)) && run.py <= 0.001) return 'jump'
     // the spilled log: jump so the top of the arc passes over it, a touch early for a player's lag
@@ -20,6 +20,12 @@ export function botAct(run: Run): Act {
       const rel = s.bz! - run.pz, close = run.level.speed + BARREL_V
       if (rel > close * 0.3 && rel < close * 0.45) return 'jump'
     }
+    // the rolling tree: lying or rolling, jump it so it passes under you
+    if (o.kind === 'rolltree' && s.triggered && !s.done && run.py <= 0.001) {
+      const rolling = run.t - s.t0 > ROLLTREE_FALL
+      const rel = s.bz! - run.pz, close = run.level.speed + (rolling ? BARREL_V : 0)
+      if (rel > close * 0.3 && rel < close * 0.45) return 'jump'
+    }
     if (o.kind === 'hive' && !s.done && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
   }
   let bad = 0
@@ -27,7 +33,8 @@ export function botAct(run: Run): Act {
     const o = s.ob
     const dz = o.z - run.pz
     if ((o.kind === 'pile' || o.kind === 'bait' || o.kind === 'spill') && dz > -0.5 && dz < 9) bad |= o.lanes
-    if (o.kind === 'rot' && dz > -2.5 && dz < 9) bad |= o.lanes
+    if ((o.kind === 'rot' || o.kind === 'beaver') && dz > -2.5 && dz < 9) bad |= o.lanes
+    if (o.kind === 'seesaw' && !s.triggered && dz > -0.6 && dz < 9) bad |= o.lanes
     if (o.kind === 'swing' && !s.done && dz > -0.7 && dz < Math.min(14, run.level.speed * 1.05)) {
       // it is aimed at your lane until about a second out, so a player (and the bot) reacts in that last second
       // where the log will be while we pass under it
