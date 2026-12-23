@@ -2,7 +2,7 @@
 // shop gear (axes, helmets, boots) as separate Meshy models hung on his bones. Files in public/models/, made from the owner's
 // pictures (see THIRD_PARTY_NOTICES.md). Legs keep running while the upper body chops (separate upper and lower actions).
 import {
-  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Vector3,
+  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Quaternion, Vector3,
   VectorKeyframeTrack, type AnimationAction, type Bone, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type SkinnedMesh,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -17,7 +17,9 @@ const url = (name: string) => `${BASE}models/${name}.glb`
 // gear placement on the bones, tuned on the design sheet (?gearfit=… overrides while tuning)
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
 const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ?? d)
-const AXE = fit('axefit', [0, -0.02, 0.28, 0.35, -1.57, 0, 0.85])
+const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])
+// the right fist round the handle: every finger joint bent this far about this axis (?grip=angle,axis)
+const GRIP = fit('grip', [2.4, 2])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
@@ -80,9 +82,11 @@ export async function loadLumberjack(): Promise<() => Man> {
 
   const clip = (name: string) => clips.get(name)!
   const run = clip('Running'), runFast = clip('RunFast')
-  const chop = cut(clip('Charged_Axe_Chop'), 'chop', 3.55, 4.6)
-  const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.2, 1.3)
-  const jumpClip = cut(clip('Jump_Run_inplace'), 'jump', 0, 1.05)
+  // straight into the downswing (the wind-up would make a tap feel late): the blade lands about a tenth of a second in
+  const chop = cut(clip('Charged_Axe_Chop'), 'chop', 4.12, 4.75)
+  const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.55, 1.35)
+  // from the take-off, without the crouch before it
+  const jumpClip = cut(clip('Jump_Run_inplace'), 'jump', 0.2, 1.05)
 
   return () => {
     const model = clone(source)
@@ -121,7 +125,11 @@ export async function loadLumberjack(): Promise<() => Man> {
       c.traverse((o) => { if ((o as Mesh).isMesh) (o as Mesh).castShadow = true })
       const box = new Box3().setFromObject(c), size = box.getSize(new Vector3())
       c.position.copy(box.getCenter(new Vector3())).multiplyScalar(-1)
-      g.add(c)
+      // an inner turn about the model's own long (x) axis, so an axe's edge can face where it chops
+      const spin = new Group()
+      spin.rotation.x = f[7] ?? 0
+      spin.add(c)
+      g.add(spin)
       g.scale.setScalar(f[6]! / Math.max(size.x, size.y, size.z))
       g.rotation.set(f[3]!, f[4]!, f[5]!)
       g.position.copy(at(bone)).add(new Vector3(f[0]!, f[1]!, f[2]!))
@@ -151,6 +159,8 @@ export async function loadLumberjack(): Promise<() => Man> {
     const helmets = [null, hang(bones.Head!, piece.helmet_pro!, HELMET), hang(bones.Head!, piece.helmet_master!, HELMET)]
     let gearNow = { axe: 0, helmet: 0, boots: 0 }
 
+    const fingers = ['Index', 'Middle', 'Ring'].flatMap((f) => [1, 2, 3].map((n) => bones[`RightHand${f}${n}`])).filter((b): b is Bone => !!b)
+    const curl = new Quaternion().setFromAxisAngle(new Vector3(GRIP[1] === 0 ? 1 : 0, GRIP[1] === 1 ? 1 : 0, GRIP[1] === 2 ? 1 : 0), GRIP[0]! / 3)
     const mixer = new AnimationMixer(model)
     const act = (c: AnimationClip, once = false): AnimationAction => {
       const a = mixer.clipAction(c)
@@ -182,7 +192,7 @@ export async function loadLumberjack(): Promise<() => Man> {
     let swingLeft = 0, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
-    const SWING = 0.36
+    const SWING = 0.3
 
     const man: Man = {
       root,
@@ -195,7 +205,7 @@ export async function loadLumberjack(): Promise<() => Man> {
         }
         if (slideOn !== sliding) {
           sliding = slideOn
-          if (sliding) { slide.reset(); slide.time = 0.15; slide.timeScale = 1.3; only([slide], 0.08) } else startRun(0.15)
+          if (sliding) { slide.reset(); slide.time = 0.22; slide.timeScale = 1.4; only([slide], 0.04) } else startRun(0.15)
         }
         if (bonkT >= 0) {
           bonkT += dt
@@ -204,6 +214,8 @@ export async function loadLumberjack(): Promise<() => Man> {
           if (bonkT > 0.6) { bonkT = -1; if (h) { h.position.y = h.userData.y; h.rotation.x = h.userData.rx; if (bonkLast) h.visible = false } }
         }
         mixer.update(dt)
+        // the clips leave the hand open; close the right fist round the axe handle
+        for (const b of fingers) b.quaternion.multiply(curl)
       },
       run(speed) {
         speedNow = speed
@@ -218,9 +230,9 @@ export async function loadLumberjack(): Promise<() => Man> {
         a.reset()
         a.timeScale = a.getClip().duration / swingLeft
         a.setEffectiveWeight(1)
-        a.fadeIn(0.04).play()
+        a.fadeIn(0.02).play()
       },
-      jump() { jump.reset(); jump.timeScale = 1.5; only([jump], 0.08) },
+      jump() { swingLeft = 0; jump.reset(); jump.timeScale = 1.4; only([jump], 0.04) },
       land() { swingLeft = 0; sliding = slideOn = false; startRun(0.12) },
       die(why) {
         swingLeft = 0

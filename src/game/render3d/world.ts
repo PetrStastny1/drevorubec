@@ -357,10 +357,10 @@ export class World {
     const many = this.quality
     for (const side of [-1, 1]) {
       // an inner row of big trees close by, an outer row further out
-      for (let z = z0; z < z1; z += (9 + r() * 5) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 3 + r() * 4), groundY, z, 6 + r() * 3.5)
-      for (let z = z0; z < z1; z += (8 + r() * 6) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 9 + r() * 14), groundY + 0.3, z, 7 + r() * 5)
+      for (let z = z0; z < z1; z += (11 + r() * 6) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 3 + r() * 4), groundY, z, 6 + r() * 3.5)
+      for (let z = z0; z < z1; z += (11 + r() * 8) / many) add(trees[th.crown][Math.floor(r() * trees[th.crown].length)]!, side * (HALF + 9 + r() * 14), groundY + 0.3, z, 7 + r() * 5)
       // plants and rocks right by the path
-      for (let z = z0; z < z1; z += (3.5 + r() * 3) / many) {
+      for (let z = z0; z < z1; z += (4.5 + r() * 3.5) / many) {
         const kind = plants[Math.floor(r() * plants.length)]!
         const h = kind === 'boulder' ? (rocky ? 2 + r() * 3 : 0.9 + r() * 0.9) : kind === 'bush' ? 1.1 + r() * 0.7 : kind === 'stump' ? 0.7 + r() * 0.4 : kind === 'pine_snow' ? 2 + r() * 2 : kind === 'fern' ? 0.9 + r() * 0.5 : 0.75 + r() * 0.4
         add(kind, side * (HALF + 1 + r() * 3), groundY, z, h)
@@ -373,7 +373,8 @@ export class World {
       const im = new InstancedMesh(p.geo, p.mat, mats.length)
       mats.forEach((mm, i) => im.setMatrixAt(i, mm))
       im.computeBoundingSphere()
-      im.castShadow = kind.startsWith('tree') || kind.startsWith('pine')
+      // only the hero and the obstacles cast shadows: the forest would draw every tree a second time
+      im.castShadow = false
       im.receiveShadow = true
       this.env.add(im)
     }
@@ -393,6 +394,9 @@ export class World {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))
     this.renderer.shadowMap.enabled = false
     this.sun.castShadow = false
+    // half the forest on slow phones: rebuild it sparser from the next level on
+    this.quality = 0.6
+    this.themeKey = ''
     this.scene.traverse((o) => { const m = (o as Mesh).material as Material | Material[] | undefined; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true })
   }
 
