@@ -2,7 +2,7 @@
 // shop gear (axes, helmets, boots) as separate Meshy models hung on his bones. Files in public/models/, made from the owner's
 // pictures (see THIRD_PARTY_NOTICES.md). Legs keep running while the upper body chops (separate upper and lower actions).
 import {
-  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Quaternion, Vector3,
+  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Matrix4, Quaternion, Vector3,
   VectorKeyframeTrack, type AnimationAction, type Bone, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type SkinnedMesh,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -140,6 +140,8 @@ export async function loadLumberjack(): Promise<() => Man> {
       g.userData.y = g.position.y
       g.userData.rx = g.rotation.x
       g.userData.ws = bone.getWorldScale(new Vector3()).x
+      g.userData.p0 = g.position.clone()
+      g.userData.q0 = g.quaternion.clone()
       return g
     }
     const axes = [hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_pro!, AXE), hang(bones.RightHand!, piece.axe_master!, AXE)]
@@ -198,6 +200,31 @@ export async function loadLumberjack(): Promise<() => Man> {
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false
     const SWING = 0.3
+    // between chops he carries the axe upright in his fist, head up beside his shoulder, whatever his arm does;
+    // in a chop it rides the hand as the clip swings it (?carry=out,up,forward,edgeTurn)
+    const CARRY = fit('carry', [0.45, 1, 0.35, 0])
+    let held = false, chopK = 0
+    const cDir = new Vector3(), cSide = new Vector3(), cFwd = new Vector3(), cM = new Matrix4(), cQ = new Quaternion(), bQ = new Quaternion(), rQ = new Quaternion(), cP = new Vector3()
+    const handSide = Math.sign(model.worldToLocal(at(bones.RightHand!)).x) || -1
+    const carry = (g: Group, k: number) => {
+      const bone = g.parent as Bone
+      root.updateMatrixWorld(true)
+      root.getWorldQuaternion(rQ)
+      // the handle in the man's own frame: out to his right side, mostly up, a little forward
+      cDir.set(CARRY[0]! * handSide, CARRY[1]!, CARRY[2]!).normalize()
+      cFwd.set(0, 0, 1).addScaledVector(cDir, -cDir.z).normalize()
+      cSide.crossVectors(cFwd, cDir)
+      cM.makeBasis(cDir, cSide, cFwd)
+      cQ.setFromRotationMatrix(cM).premultiply(rQ)
+      if (CARRY[3]) cQ.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), CARRY[3]!))
+      // the grip in the fist, the axe's middle further up the handle
+      cP.copy(at(bone)).add(cDir.applyQuaternion(rQ).multiplyScalar(0.27 * root.getWorldScale(new Vector3()).x))
+      bone.getWorldQuaternion(bQ)
+      cQ.premultiply(bQ.invert())
+      bone.worldToLocal(cP)
+      g.position.lerpVectors(cP, g.userData.p0 as Vector3, k)
+      g.quaternion.slerpQuaternions(cQ, g.userData.q0 as Quaternion, k)
+    }
 
     const man: Man = {
       root,
@@ -221,6 +248,9 @@ export async function loadLumberjack(): Promise<() => Man> {
         mixer.update(dt)
         // the clips leave the hand open; close the right fist round the axe handle
         for (const b of fingers) b.quaternion.multiply(curl)
+        const chopping = chopUp.getEffectiveWeight() + spinUp.getEffectiveWeight() > 0.3 && swingLeft > 0
+        chopK += ((held || chopping ? 1 : 0) - chopK) * Math.min(1, dt * 28)
+        carry(axes[gearNow.axe]!, chopK)
       },
       run(speed) {
         speedNow = speed
@@ -237,9 +267,10 @@ export async function loadLumberjack(): Promise<() => Man> {
         a.setEffectiveWeight(1)
         a.fadeIn(0.02).play()
       },
-      jump() { swingLeft = 0; jump.reset(); jump.timeScale = 1.4; only([jump], 0.04) },
-      land() { swingLeft = 0; sliding = slideOn = false; startRun(0.12) },
+      jump() { held = false; swingLeft = 0; jump.reset(); jump.timeScale = 1.4; only([jump], 0.04) },
+      land() { held = false; swingLeft = 0; sliding = slideOn = false; startRun(0.12) },
       die(why) {
+        held = true
         swingLeft = 0
         // the tree: arms up over his head (the cheer's raised fists, held), then the renderer flattens him
         const k = why === 'tree' ? 'cover' : why === 'gap' || why === 'rot' ? 'fall' : why === 'spill' || why === 'swing' || why === 'branch' || why === 'pile' || why === 'ironrun' ? 'knock'
@@ -263,7 +294,7 @@ export async function loadLumberjack(): Promise<() => Man> {
       slide(on) { slideOn = on },
       bonk(last) { bonkT = 0; bonkLast = last },
     }
-    ;(man as Man & { cheer(): void }).cheer = () => { swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
+    ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
     man.dress(gearNow)
     return man
   }

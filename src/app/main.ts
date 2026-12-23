@@ -34,6 +34,18 @@ let screen: Screen = 'title'
 let deadFor = 0
 /** Seconds of the slow-motion death shot before the card. */
 const DEATH_SHOT = Number(params.get('cine') ?? 1.7)
+/** Two snapshots of the run blended: numbers in between, everything else from the first. */
+function mix(a: unknown, b: unknown, f: number): unknown {
+  if (typeof a === 'number') return typeof b === 'number' ? a + (b - a) * f : a
+  if (Array.isArray(a)) return a.map((x, k) => mix(x, (b as unknown[] | undefined)?.[k], f))
+  if (a && typeof a === 'object') {
+    const o: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(a)) o[k] = k === 'events' || k === 'level' || k === 'ob' ? v : mix(v, (b as Record<string, unknown> | undefined)?.[k], f)
+    return o
+  }
+  return a
+}
+
 /** The last moments of the run, kept to replay in slow motion when he dies (the trap coming at him, then the hit). */
 const REPLAY_SEC = 1.0, REPLAY_SPEED = 0.3
 let history: { snap: Run; dt: number }[] = []
@@ -493,8 +505,9 @@ function frame(now: number): void {
   const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
   if (replay && screen === 'dead') {
     // show the kept frames at a fraction of their speed; each frame's events (a swing, a jump) only once
-    const f = replay.frames[replay.i]!
-    world.render(f.snap, dt * REPLAY_SPEED, 0, false, replay.why)
+    const f = replay.frames[replay.i]!, nx = replay.frames[replay.i + 1]
+    // in between two kept frames: blended, so the slow motion glides instead of stepping frame by frame
+    world.render(nx ? (mix(f.snap, nx.snap, Math.min(1, replay.acc / f.dt)) as Run) : f.snap, dt * REPLAY_SPEED, 0, false, replay.why)
     f.snap.events = []
     // he sees it coming: arms up as the tree comes down, swatting as the bees arrive
     if (!replay.reacted && (replay.why === 'tree' || replay.why === 'bees' || replay.why === 'hive') && replay.i / replay.frames.length > 0.62) { replay.reacted = true; world.react(replay.why) }
