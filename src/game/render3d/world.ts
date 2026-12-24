@@ -31,6 +31,8 @@ const AXE_STEEL = new MeshLambertMaterial({ color: '#a7b0ba' }), AXE_WOOD = new 
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
 const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
+/** Capture only (?cover): a low camera in front of him and to one side, for the store picture. */
+const COVER = typeof location !== 'undefined' && new URLSearchParams(location.search).has('cover')
 const NOSHAFTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noshafts')
 const UP = new Vector3(0, 1, 0)
 /** Spill: the free lane and the blocked lane next to it, whose top log rolls over. */
@@ -1772,6 +1774,12 @@ export class World {
     if (CLOSE) {
       target = SIDE ? new Vector3(X(run.px) - 3.2, 1.6, run.pz + 0.2) : new Vector3(X(run.px) - 1.6, 1.9, run.pz - 2.6)
       look = new Vector3(X(run.px), 1.2, run.pz)
+      this.snap = true
+    }
+    if (COVER) {
+      target = new Vector3(X(run.px) + 1.9, 1.25, run.pz + 3.1)
+      look = new Vector3(X(run.px) + 0.05, 1.5, run.pz + 0.4)
+      this.camera.fov = 48
       this.snap = true
     }
     if (this.snap) { this.camPos.copy(target); this.snap = false }
