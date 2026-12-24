@@ -15,6 +15,8 @@ export const TREE_LEN = 10.4
 /** How long after landing the tree still crushes; then it slides off the walkway. */
 export const TREE_CRUSH = 0.06
 /** Spill: how far ahead the log starts to roll, in seconds of running, and how long it rolls. */
+/** From the tap on a hive to the moment the axe cuts its rope (the blow from a stand, as drawn). */
+export const HIVE_HIT = 0.3
 export const SPILL_LEAD = 1.05
 export const SPILL_ROLL = 0.35
 /** Body centre above the feet, for picking up coins. */
@@ -340,7 +342,7 @@ function tryChop(run: Run): boolean {
         run.coins += 8
         run.lastChop = 8
         run.events.push('chopcoin')
-        run.stopAtZ = Infinity
+        // he stays put until the blow lands (HIVE_HIT), then runs on
         run.events.push('hive')
       }
       break
@@ -567,6 +569,7 @@ function hazards(run: Run): void {
         break
       case 'hive':
         // (with no axe he cannot cut it down, so he runs on under it)
+        if (s.done && run.stopAtZ < Infinity && run.t - s.t0 >= HIVE_HIT) run.stopAtZ = Infinity
         if (!s.done && !run.mauled && o.z - run.pz < 1.6 && o.z - run.pz > -1) run.stopAtZ = o.z - 1.6
         break
     }

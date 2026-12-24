@@ -7,7 +7,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
-import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
+import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, HIVE_HIT, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import type { Man } from './hero.ts'
 import { loadLumberjack } from './lumberjack.ts'
@@ -1546,7 +1546,9 @@ export class World {
         }
         if (o.kind === 'hive') {
           if (s.done) {
-            const k = t - s.t0
+            // it drops when the axe cuts the rope, not at the tap
+            const k = Math.max(0, t - s.t0 - HIVE_HIT)
+            if (k > 0 && !v.parts[0].userData.cut) { v.parts[0].userData.cut = true; this.burst(new Vector3(X(baitX(o)), 2.6, o.z), 10, this.mats.chip, 0.6); this.shake = Math.max(this.shake, 0.15) }
             v.parts[0].position.set(0, Math.max(-0.4, 2.2 - k * k * 12), k * 1.2)
             v.swarm.visible = false
           } else {
