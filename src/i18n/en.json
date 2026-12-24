@@ -1,4 +1,5 @@
 {
+  "hud.coinvalue": "What each coin is worth on this level",
   "title": "Timber Trap",
   "play": "Play",
   "level": "Level {n}",

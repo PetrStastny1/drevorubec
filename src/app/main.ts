@@ -270,7 +270,7 @@ function renderHud(): void {
     <div class="top">
       <button class="round" data-act="pause" aria-label="${t('pause')}">${icon('pause')}</button>
       <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${placeName(levelIdx)}</div>
-      <div class="wd">${icon('coins', 'gold')} <span id="wd">${run.coins}</span> <span id="shield"></span></div></div>
+      <div class="wd">${icon('coins', 'gold')} <span id="wd">${run.coins}</span>${(run.level.value ?? 1) > 1 ? ` <span class="cv" title="${t('hud.coinvalue')}">×${run.level.value}</span>` : ''} <span id="shield"></span></div></div>
     </div>
     <div class="bar"><i id="prog"></i></div>
     <div id="hint" hidden></div>

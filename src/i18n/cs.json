@@ -1,4 +1,5 @@
 {
+  "hud.coinvalue": "Hodnota každé mince v této úrovni",
   "title": "Timber Trap",
   "play": "Hrát",
   "level": "Úroveň {n}",

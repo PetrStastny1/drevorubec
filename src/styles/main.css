@@ -13,6 +13,8 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 #hud .info { text-shadow: 0 2px 4px rgba(0, 0, 0, 0.55); font-weight: var(--w-bold); line-height: 1.2; }
 #hud .info .lv { font-size: var(--text-m); }
 #hud .info .wd { font-size: var(--text-s); opacity: 0.95; display: flex; align-items: center; gap: 6px; }
+/* what each coin is worth on this level */
+#hud .info .wd .cv { font-size: 0.8em; font-weight: var(--w-display); color: var(--honey); padding: 0 6px; border-radius: calc(var(--radius) / 3); background: var(--veil); }
 #hud .bar { margin: 10px auto 0; width: min(320px, 70vw); height: 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.35); overflow: hidden; }
 #hud .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--moss-hi), var(--honey)); border-radius: 6px; }
 .round { pointer-events: auto; width: 56px; height: 56px; border-radius: 16px; border: 0; font: inherit; color: #fff; font-size: 26px;

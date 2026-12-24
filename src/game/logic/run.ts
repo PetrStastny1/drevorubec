@@ -222,7 +222,7 @@ function pickCoins(run: Run): void {
     const pull = [0, 0.55, 1.1, 1.9][run.gear.magnet] ?? 0
     if (Math.abs(c.lane * LANE_W - run.px) < 0.85 + pull && Math.abs(run.py + BODY - c.y) < 0.8 + pull * 0.4) {
       run.taken[i] = true
-      run.coins++
+      run.coins += run.level.value ?? 1
       run.picked++
       run.events.push('coin')
     }
@@ -339,7 +339,7 @@ function tryChop(run: Run): boolean {
       else {
         best.done = true
         best.t0 = run.t
-        run.coins += 8
+        run.coins += 8 * (run.level.value ?? 1)
         run.lastChop = 8
         run.events.push('chopcoin')
         // he stays put until the blow lands (HIVE_HIT), then runs on

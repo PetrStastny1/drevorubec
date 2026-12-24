@@ -27,9 +27,13 @@ export interface Level {
   finish: number
   obs: Ob[]
   coins: Coin[]
+  /** What each coin picked up is worth: more the further into the forest, so the last shop items stay in reach. */
+  value?: number
 }
 
 /** Coin heights: picked up running (low) or only at the top of a jump (high). */
+/** A coin's worth on level i (0-based): 1 for the first ten levels, then one more every ten. */
+export const coinValue = (i: number) => 1 + Math.floor(i / 10)
 export const COIN_LOW = 0.9
 export const COIN_HIGH = 2.1
 
@@ -153,7 +157,7 @@ export function coinsFor(level: Level): Coin[] {
 export function generate(i: number): Level {
   const r = rng(1000 + i * 7919)
   const t = Math.max(0, (i - 6) / (LEVEL_COUNT - 7))
-  const level: Level = { place: 5 + (i % 15), speed: 6.0 + 1.1 * t, finish: 145 + 105 * t, obs: [], coins: [] }
+  const level: Level = { place: 5 + (i % 15), speed: 6.0 + 1.1 * t, finish: 145 + 105 * t, obs: [], coins: [], value: coinValue(i) }
   const gapSec = 1.8 - 0.5 * t
   let z = 20
   let last: Kind = 'log'

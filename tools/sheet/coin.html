@@ -1,0 +1,22 @@
+<!doctype html>
+<html><body style="margin:0;background:#7fb069">
+<canvas id="c" width="600" height="300"></canvas>
+<script type="module">
+// Dev page: the coin up close, three turns, in the game's gold.
+import { AmbientLight, DirectionalLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PMREMGenerator, Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { COIN_PINE, coinGeometry } from '../../src/game/render3d/world.ts'
+const r = new WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true })
+r.toneMapping = ACESFilmicToneMapping; r.outputColorSpace = SRGBColorSpace
+const s = new Scene()
+s.environment = new PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture
+s.environmentIntensity = 0.2
+s.add(new AmbientLight('#fff', 0.6))
+const sun = new DirectionalLight('#fff3d6', 2.4); sun.position.set(2, 3, 4); s.add(sun)
+const gold = new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.24, metalness: 0.85, emissive: '#8a5a00', emissiveIntensity: 0.45 })
+const g = coinGeometry()
+;[0, 0.6, 1.25].forEach((a, i) => { const m = new Mesh(g, [gold, COIN_PINE]); m.position.x = (i - 1) * 0.8; m.rotation.y = a; s.add(m) })
+const cam = new PerspectiveCamera(35, 2, 0.1, 50); cam.position.set(0, 0.2, 2.6); cam.lookAt(0, 0, 0)
+r.render(s, cam)
+window.done = true
+</script></body></html>

@@ -3,7 +3,7 @@ import {
   ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, MathUtils, PMREMGenerator, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
-  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
+  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, LatheGeometry, Vector2, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
@@ -131,6 +131,29 @@ interface ObView {
 
 interface Chip { mesh: Mesh; v: Vector3; spin: Vector3; life: number }
 
+/** The pine on the coins: a paler, brighter gold than the coin. */
+export const COIN_PINE = new MeshStandardMaterial({ color: '#ffe27a', roughness: 0.3, metalness: 0.6, emissive: '#a87a08', emissiveIntensity: 0.65 })
+
+/** A gold coin: a raised rim round a sunken face, and a little pine standing out on both faces. */
+export function coinGeometry(): BufferGeometry {
+  const R = 0.31
+  const profile = [[0, 0.028], [R * 0.74, 0.028], [R * 0.8, 0.046], [R * 0.97, 0.046], [R, 0.03], [R, -0.03], [R * 0.97, -0.046], [R * 0.8, -0.046], [R * 0.74, -0.028], [0, -0.028]]
+  const disc = new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 28).rotateX(Math.PI / 2).toNonIndexed()
+  // the pine: three tiers and a trunk
+  const pine = new Outline()
+  pine.moveTo(0, 0.17)
+  for (const [w, y] of [[0.07, 0.09], [0.035, 0.09], [0.1, 0.0], [0.05, 0.0], [0.13, -0.1]] as const) pine.lineTo(w, y)
+  pine.lineTo(0.03, -0.1); pine.lineTo(0.03, -0.16); pine.lineTo(-0.03, -0.16); pine.lineTo(-0.03, -0.1)
+  for (const [w, y] of [[-0.13, -0.1], [-0.05, 0.0], [-0.1, 0.0], [-0.035, 0.09], [-0.07, 0.09]] as const) pine.lineTo(w, y)
+  pine.lineTo(0, 0.17)
+  const front = new ExtrudeGeometry(pine, { depth: 0.03, bevelEnabled: false }).translate(0, 0, 0.018)
+  const back = front.clone().rotateY(Math.PI)
+  // two groups: the coin (gold) and the pine (a brighter gold, so it reads on the face)
+  const g = mergeGeometries([disc, mergeGeometries([front, back])!], true)!
+  g.computeVertexNormals()
+  return g
+}
+
 export class World {
   readonly renderer: WebGLRenderer
   readonly scene = new Scene()
@@ -226,7 +249,7 @@ export class World {
       stone: new MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }),
       logDeck: new MeshStandardMaterial({ map: this.tex.bark, color: '#ffffff', roughness: 0.9 }),
       dust: new MeshBasicMaterial({ color: '#fff3dc', transparent: true, opacity: 0.8 }),
-      gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.28, metalness: 0.55, emissive: '#7a5200', emissiveIntensity: 0.6 }),
+      gold: new MeshStandardMaterial({ color: '#ffc63a', roughness: 0.24, metalness: 0.85, emissive: '#8a5a00', emissiveIntensity: 0.45 }),
     }
     this.buildSky()
     this.applyTheme(themeFor(0), 1)
@@ -779,9 +802,7 @@ export class World {
     // coins: one instanced mesh, spun every frame, taken ones shrunk away
     const cs = run.level.coins
     if (cs.length) {
-      const geo = new CylinderGeometry(0.3, 0.3, 0.07, 22)
-      geo.rotateX(Math.PI / 2)
-      this.coins = new InstancedMesh(geo, this.mats.gold, cs.length)
+      this.coins = new InstancedMesh(coinGeometry(), [this.mats.gold, COIN_PINE], cs.length)
       this.coins.castShadow = true
       this.level.add(this.coins)
     } else this.coins = null
