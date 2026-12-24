@@ -1015,23 +1015,23 @@ export class World {
         // a plank on a little trestle at the railing: one end sticks into the lane, the far end outside holds a log
         const side = Math.sign(X(baitX(o)))
         const g = new Group()
-        const trestle = new Mesh(new ConeGeometry(0.22, 0.4, 3), this.mats.post)
-        trestle.position.y = 0.2
+        const trestle = new Mesh(new ConeGeometry(0.32, 0.5, 3), this.mats.post)
+        trestle.position.y = 0.25
         g.add(trestle)
         const arm = new Group()
-        arm.position.y = 0.42
-        const plank = new Mesh(new BoxGeometry(3.2, 0.08, 0.5), this.mats.board)
+        arm.position.y = 0.52
+        const plank = new Mesh(new BoxGeometry(3.4, 0.12, 0.75), this.mats.board)
         plank.castShadow = true
         arm.add(plank)
-        const log = new Mesh(new CylinderGeometry(0.22, 0.22, 0.9, 10).rotateX(Math.PI / 2), this.mats.pileBark)
-        log.position.set(-side * -1.35, 0.26, 0)
+        const log = new Mesh(new CylinderGeometry(0.32, 0.32, 1.1, 12).rotateX(Math.PI / 2), this.mats.pileBark)
+        log.position.set(-side * -1.4, 0.38, 0)
         arm.add(log)
         arm.rotation.z = side * 0.12
         g.add(arm)
         g.position.set(side * (HALF + 0.05), 0, 0)
         root.add(g)
         // the log that flies, once it is catapulted (hidden until then)
-        const flyer = new Mesh(new CylinderGeometry(0.22, 0.22, 0.9, 10).rotateX(Math.PI / 2), this.mats.pileBark)
+        const flyer = new Mesh(new CylinderGeometry(0.32, 0.32, 1.1, 12).rotateX(Math.PI / 2), this.mats.pileBark)
         flyer.visible = false
         root.add(flyer)
         parts.push(arm, log, flyer)

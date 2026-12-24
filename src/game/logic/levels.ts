@@ -139,7 +139,8 @@ export function coinsFor(level: Level): Coin[] {
       // up where a jump over the rolling barrel peaks, at about the spot it reaches you
       // the beaver's lane: coins along it, so the greedy keep to it
       case 'beaver': trail(o.z - 3, o.z + 1.5, laneOf(o.lanes)); break
-      case 'seesaw': row(o.z, COIN_HIGH, o.lanes); break
+      // the troll: a trail of coins on the boards that leads you right onto its end
+      case 'seesaw': trail(o.z - 4.5, o.z, laneOf(o.lanes)); break
       case 'rolltree': row(o.z - BARREL_V * (level.speed * BARREL_LEAD) / (level.speed + BARREL_V) - 1, COIN_HIGH); break
       case 'barrel': row(o.z - BARREL_V * (level.speed * BARREL_LEAD) / (level.speed + BARREL_V) - 1.5, COIN_HIGH, 2); break
       case 'lure': out.push({ z: o.z + 3.2 - 0.32 * level.speed, lane: 0, y: COIN_HIGH }); break
