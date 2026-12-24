@@ -561,7 +561,7 @@ export class World {
 
   build(run: Run): void {
     this.wasMenu = false
-    const index = Math.max(0, levels().indexOf(run.level))
+    const index = run.level.look ?? Math.max(0, levels().indexOf(run.level))
     this.applyTheme(themeFor(index), 7 + index * 131)
     this.scene.remove(this.level)
     this.level.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })

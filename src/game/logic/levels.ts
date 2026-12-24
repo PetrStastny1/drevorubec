@@ -29,6 +29,9 @@ export interface Level {
   coins: Coin[]
   /** What each coin picked up is worth: more the further into the forest, so the last shop items stay in reach. */
   value?: number
+  /** A leg of the endless walkway; look: which level's place and time of day it wears. */
+  endless?: boolean
+  look?: number
 }
 
 /** Coin heights: picked up running (low) or only at the top of a jump (high). */
@@ -155,14 +158,44 @@ export function coinsFor(level: Level): Coin[] {
 
 /** Levels 7..100: the same obstacles, denser and a little faster each time (7 m/s up to 8.6 m/s: Petr found faster hard to watch). */
 export function generate(i: number): Level {
-  const r = rng(1000 + i * 7919)
   const t = Math.max(0, (i - 6) / (LEVEL_COUNT - 7))
   const level: Level = { place: 5 + (i % 15), speed: 6.0 + 1.1 * t, finish: 145 + 105 * t, obs: [], coins: [], value: coinValue(i) }
-  const gapSec = 1.8 - 0.5 * t
+  fill(level, i, rng(1000 + i * 7919), 1.8 - 0.5 * t, t)
+  return level
+}
+
+/** The endless walkway (after level 100), run as legs of ENDLESS_LEG metres, each in a new place: every trap, packed
+ * tight, faster leg by leg (7 m/s up to 11 m/s by 3 km), coins worth a little more and trails of them between the traps.
+ * Seeded, so a run is fixed once it starts. */
+export const ENDLESS_LEG = 500
+/** Seconds of running between two traps on the endless walkway (the levels go from 1.8 down to 1.3). */
+export let ENDLESS_GAP = 1.35
+export const setEndlessGap = (g: number) => { ENDLESS_GAP = g }
+export function endless(seed: number, leg: number): Level {
+  const i = LEVEL_COUNT - 1
+  const speed = 7.0 + 4.0 * Math.min(1, (leg * ENDLESS_LEG) / 3000)
+  const level: Level = { place: 5 + ((seed + leg) % 15), speed, finish: ENDLESS_LEG, obs: [], coins: [], value: 2, endless: true, look: (seed + leg * 37) % LEVEL_COUNT }
+  const r = rng(seed * 31 + leg * 7919)
+  fill(level, i, r, ENDLESS_GAP, 1)
+  level.coins = coinsFor(level)
+  // more coins: a trail down a random lane in every stretch between two traps
+  const obs = [...level.obs].sort((a, b) => a.z - b.z)
+  for (let k = 0; k + 1 < obs.length; k++) {
+    const a = obs[k]!.z + (obs[k]!.len ?? 1) + 3, b = obs[k + 1]!.z - 4
+    const lane = Math.floor(r() * 3) - 1
+    if (b - a >= 3) for (let z = a; z <= b; z += 1.5) level.coins.push({ z, lane, y: COIN_LOW })
+  }
+  level.coins.sort((x, y) => x.z - y.z)
+  return level
+}
+
+function fill(level: Level, i: number, r: () => number, gapSec: number, t: number): void {
   let z = 20
   let last: Kind = 'log'
-  let treeDone = false, hiveDone = false
+  let treeDone = false, hiveDone = false, onceFrom = 0, lastZ = -99
   for (;;) {
+    // a long leg lets the big one-offs (the falling tree, the hive) come round again every 250 m
+    if (z - onceFrom > 250) { treeDone = hiveDone = false; onceFrom = z }
     const p = r()
     let k: Kind = p < 0.24 ? 'log' : p < 0.39 ? 'pile' : p < 0.55 ? 'gap' : p < 0.64 ? 'rot' : p < 0.72 ? 'bait' : p < 0.8 ? 'iron' : p < 0.88 ? 'spill' : p < 0.95 ? 'tree' : 'hive'
     if (k === 'tree' && treeDone) k = 'log'
@@ -178,7 +211,15 @@ export function generate(i: number): Level {
     else if (q < Math.min(0.45, 0.08 * open.length) && k !== 'tree' && k !== 'hive') k = open[Math.floor((q / Math.min(0.45, 0.08 * open.length)) * open.length)]!
     if (k === last && (k === 'swing' || k === 'drop')) k = 'branch'
     const need = k === 'tree' ? 26 : k === 'hive' ? 22 : k === 'spill' ? 16 : k === 'swing' || k === 'barrel' || k === 'rolltree' || k === 'bear' ? 18 : k === 'beaver' || k === 'seesaw' ? 14 : 12
-    if (z + need > level.finish - 8) break
+    // packed tight (endless), two traps that each close lanes come at least 15 m apart, so you are never made to cut
+    // across the first one to reach the lane the second leaves open
+    const lanesKind = (x: Kind) => x === 'rot' || x === 'pile' || x === 'bait' || x === 'spill' || x === 'beaver' || x === 'seesaw' || x === 'barrel' || x === 'bear'
+    if (level.endless && lanesKind(k) && lanesKind(last) && z - lastZ < 15) k = 'log'
+    // near the finish there is no room for a big trap: a log or a pile still fits, so the last stretch is not empty
+    if (z + need > level.finish - 8) {
+      if (z + 12 > level.finish - 2) break
+      k = r() < 0.5 ? 'log' : 'pile'
+    }
     const lane = 1 << Math.floor(r() * 3)
     const free = 1 << Math.floor(r() * 3)
     switch (k) {
@@ -207,9 +248,9 @@ export function generate(i: number): Level {
       case 'rolltree': level.obs.push(rolltree(z + 10)); z += 10; break
     }
     last = k
+    lastZ = z
     z += level.speed * gapSec + r() * 4
   }
-  return level
 }
 
 let cache: Level[] | null = null

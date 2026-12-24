@@ -1,4 +1,9 @@
 {
+  "endless": "Nekonečná lávka",
+  "endless.best": "Rekord {n} m",
+  "endless.new": "Jak daleko doběhneš?",
+  "endless.record": "Nový rekord!",
+  "endless.leg": "{n} m · nové místo",
   "hud.coinvalue": "Hodnota každé mince v této úrovni",
   "title": "Timber Trap",
   "play": "Hrát",

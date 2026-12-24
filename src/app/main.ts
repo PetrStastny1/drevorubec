@@ -1,6 +1,6 @@
 // The browser layer: loop, input (tap and swipes on the whole screen, keys), screens and HUD, sound, save, portal SDK.
 import '../styles/main.css'
-import { levels, LEVEL_COUNT } from '../game/logic/levels.ts'
+import { endless, ENDLESS_LEG, levels, LEVEL_COUNT, type Level } from '../game/logic/levels.ts'
 import { DT, startRun, step, type Act, type Run } from '../game/logic/run.ts'
 import { botAct } from '../game/logic/bot.ts'
 import { NO_GEAR, revive } from '../game/logic/run.ts'
@@ -87,11 +87,15 @@ const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints', magnet: 
 /** Items that come in the named sets (Professional … Legendary); the rest are named by step. */
 const SETS: Item[] = ['axe', 'helmet', 'boots']
 
-function newRun(i: number, play = false): void {
+/** The endless walkway under way: its seed, the leg he is on, and the metres run before this leg. */
+let endlessRun: { seed: number; leg: number; dist0: number } | null = null
+const endlessDist = () => Math.floor((endlessRun?.dist0 ?? 0) + Math.max(0, run.pz))
+
+function newRun(i: number, play = false, lv?: Level): void {
   levelIdx = i
   // the level after a bear smashed his axe is run with the old basic one; then his own again
   const old = play && save.oldAxe
-  run = startRun(all[i], save.seenRotten, old ? { ...save.gear, axe: 0 } : save.gear)
+  run = startRun(lv ?? all[i], save.seenRotten, old ? { ...save.gear, axe: 0 } : save.gear)
   if (old) { save.oldAxe = false; writeSave(save) }
   banked = false
   strikeFor = 0
@@ -121,6 +125,7 @@ function show(next: Screen): void {
         <div class="logo"><h1>${t('title')}</h1></div>
         <div class="stack">
           <button class="btn go" data-act="play">${icon('play')} ${t('play')}<small>${t('level', { n: next1 + 1 })}</small></button>
+          ${(save.stars[LEVEL_COUNT - 1] ?? 0) > 0 ? `<button class="btn go endless" data-act="endless">${icon('infinity')} ${t('endless')}<small>${save.endlessBest ? t('endless.best', { n: save.endlessBest }) : t('endless.new')}</small></button>` : ''}
           <button class="btn shopbtn" data-act="shop">${icon('store')} ${t('shop')}</button>
           <button class="btn" data-act="levels">${icon('map')} ${t('levels')}</button>
           <button class="btn" data-act="settings">${icon('settings')} ${t('settings')}</button>
@@ -220,6 +225,7 @@ function show(next: Screen): void {
         <div class="card">
           <h2>${t(`die.${run.dead}`)}</h2>
           <p class="tip">${t(`${keyboard ? 'tipkey' : 'tip'}.${run.dead}`)}</p>
+          ${endlessRun ? `<div class="gain">${icon('footprints')} ${endlessDist()} m</div><p>${endlessDist() >= save.endlessBest ? t('endless.record') : t('endless.best', { n: save.endlessBest })}</p>` : ''}
           ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
           ${!run.revived && save.gear.wind > 0 ? `<button class="btn shopbtn" data-act="wind">${icon('heartPulse')} ${t('wind')}</button>` : platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
           <p>${t(keyboard ? 'keyRetry' : 'tapRetry')}</p>
@@ -265,11 +271,20 @@ function popCoins(n: number): void {
   setTimeout(() => el.remove(), 900)
 }
 
+/** A short banner across the middle of the screen (a new leg of the endless walkway). */
+function toast(text: string): void {
+  const el = document.createElement('div')
+  el.className = 'toast'
+  el.textContent = text
+  hud.append(el)
+  setTimeout(() => el.remove(), 1600)
+}
+
 function renderHud(): void {
   hud.innerHTML = `
     <div class="top">
       <button class="round" data-act="pause" aria-label="${t('pause')}">${icon('pause')}</button>
-      <div class="info"><div class="lv">${t('level', { n: levelIdx + 1 })} · ${placeName(levelIdx)}</div>
+      <div class="info"><div class="lv">${endlessRun ? `${t('endless')} · <span id="dist">${endlessDist()} m</span>` : `${t('level', { n: levelIdx + 1 })} · ${placeName(levelIdx)}`}</div>
       <div class="wd">${icon('coins', 'gold')} <span id="wd">${run.coins}</span>${(run.level.value ?? 1) > 1 ? ` <span class="cv" title="${t('hud.coinvalue')}">×${run.level.value}</span>` : ''} <span id="shield"></span></div></div>
     </div>
     <div class="bar"><i id="prog"></i></div>
@@ -277,8 +292,9 @@ function renderHud(): void {
     <div id="blind" hidden>BZZZ!</div>`
 }
 
-async function startLevel(i: number): Promise<void> {
+async function startLevel(i: number, lv?: Level): Promise<void> {
   if (adRunning) return
+  if (!lv) endlessRun = null
   history = []
   replay = null
   // the portal decides whether a break really shows an ad (Poki and CrazyGames pace them); none before the first level
@@ -291,9 +307,31 @@ async function startLevel(i: number): Promise<void> {
     try { await platform.midgame(adHooks) } finally { adRunning = false }
   }
   queued = 'none'
-  newRun(i, true)
+  newRun(i, true, lv)
   show('play')
 }
+
+/** The endless walkway: a fresh seed each time. */
+function startEndless(): Promise<void> {
+  const seed = Math.floor(Math.random() * 1e9)
+  endlessRun = { seed, leg: 0, dist0: 0 }
+  return startLevel(LEVEL_COUNT - 1, endless(seed, 0))
+}
+
+/** The end of a leg: straight on into the next one (a new place, a little faster), carrying what he has. */
+function nextLeg(): void {
+  const e = endlessRun!, prev = run
+  history = []
+  e.leg++
+  e.dist0 += ENDLESS_LEG
+  newRun(levelIdx, false, endless(e.seed, e.leg))
+  run.coins = prev.coins; run.shield = prev.shield; run.mauled = prev.mauled; run.gear = prev.gear; run.revived = prev.revived
+  renderHud()
+  toast(t('endless.leg', { n: e.dist0 }))
+}
+
+/** Retry: the same level, or a new endless run. */
+const retry = () => void (endlessRun ? startEndless() : startLevel(levelIdx))
 
 /** Rewarded ad: a second chance where the run ended. */
 async function secondChance(free = false): Promise<void> {
@@ -332,7 +370,7 @@ function onAction(e: Event): void {
   if (adRunning) return
   const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
   // a tap anywhere on the death card (not on a button) is a retry, once the card has been up a moment
-  if (!el) { if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && !(e.target as HTMLElement).closest('.card')) void startLevel(levelIdx); return }
+  if (!el) { if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && !(e.target as HTMLElement).closest('.card')) retry(); return }
   e.stopPropagation()
   sound.unlock()
   sound.click()
@@ -359,7 +397,8 @@ function onAction(e: Event): void {
     }
     case 'pause': if (screen === 'play') show('pause'); break
     case 'resume': show('play'); break
-    case 'retry': void startLevel(levelIdx); break
+    case 'retry': retry(); break
+    case 'endless': void startEndless(); break
     case 'revive': void secondChance(); break
     case 'wind': void secondChance(true); break
     case 'tab': shopTab = el.dataset.item === 'shirts' ? 'shirts' : 'gear'; show('shop'); break
@@ -383,7 +422,7 @@ function onAction(e: Event): void {
     }
     case 'double': void doubleCoins(); break
     case 'next': void startLevel(Math.min(levelIdx + 1, LEVEL_COUNT - 1)); break
-    case 'menu': newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show('title'); break
+    case 'menu': endlessRun = null; newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show('title'); break
   }
 }
 
@@ -394,7 +433,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId)
   down = { x: e.clientX, y: e.clientY, id: e.pointerId, swiped: false }
   if (adRunning) return
-  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4) void startLevel(levelIdx)
+  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4) retry()
   // a tap during the replay or the slow-motion shot skips straight to the card
   else if (screen === 'dead' && document.body.classList.contains('cine')) { replay = null; deadFor = Math.max(deadFor, DEATH_SHOT) }
 })
@@ -421,7 +460,7 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'PageUp', 'PageDown', 'Home', 'End'].includes(k) && !(e.target as HTMLElement).closest('button')) e.preventDefault()
   if (adRunning) return
   if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
-  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && (k === 'Enter' || k === ' ')) { void startLevel(levelIdx); return }
+  if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && (k === 'Enter' || k === ' ')) { retry(); return }
   if (screen !== 'play') return
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
   else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
@@ -496,6 +535,9 @@ function frame(now: number): void {
       let total = 0
       for (let k = history.length - 1; k >= 0; k--) { total += history[k]!.dt; if (total > REPLAY_SEC) { history = history.slice(k); break } }
     }
+    // the end of an endless leg: straight on into the next (the new run is not won, so nothing below fires)
+    if (run.won && endlessRun) nextLeg()
+    if (run.dead && endlessRun && !banked) save.endlessBest = Math.max(save.endlessBest, endlessDist())
     if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins; if (run.mauled) save.oldAxe = true }
     if (run.won) {
       save.wood += run.wood
@@ -551,6 +593,8 @@ function frame(now: number): void {
 function updateHud(): void {
   const prog = document.getElementById('prog')
   if (prog) prog.style.width = `${Math.max(0, Math.min(100, (run.pz / run.level.finish) * 100))}%`
+  const dist = document.getElementById('dist')
+  if (dist) { const m = `${endlessDist()} m`; if (dist.textContent !== m) dist.textContent = m }
   const wd = document.getElementById('wd')
   if (wd && wd.textContent !== String(run.coins)) wd.textContent = String(run.coins)
   const sh = document.getElementById('shield')
@@ -586,7 +630,7 @@ async function boot(): Promise<void> {
   platform.loadingStop()
   show(bot ? 'play' : 'title')
   if (stepped) { last = fakeNow } else requestAnimationFrame(frame)
-  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor, advance: (n: number) => { for (let i = 0; i < n; i++) frame((fakeNow += 1000 / 60)) }, act: (a: Act) => { queued = a }, probe: () => ((world as unknown as { man: { probe?: () => unknown } }).man.probe?.()) } })
+  if (testMode) Object.assign(window, { lj: { get run() { return run }, start: (i: number) => startLevel(i), endless: () => startEndless(), dist: () => endlessDist(), setBot: (b: boolean) => { bot = b }, screen: () => screen, replay: () => replay && { i: replay.i, n: replay.frames.length, z0: replay.frames[0]!.snap.pz, z1: replay.frames[replay.frames.length - 1]!.snap.pz, why: replay.why }, deadFor: () => deadFor, advance: (n: number) => { for (let i = 0; i < n; i++) frame((fakeNow += 1000 / 60)) }, act: (a: Act) => { queued = a }, probe: () => ((world as unknown as { man: { probe?: () => unknown } }).man.probe?.()) } })
 }
 
 void boot()

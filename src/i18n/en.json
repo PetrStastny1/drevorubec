@@ -1,4 +1,9 @@
 {
+  "endless": "Endless walkway",
+  "endless.best": "Best {n} m",
+  "endless.new": "How far can you run?",
+  "endless.record": "New best!",
+  "endless.leg": "{n} m · a new place",
   "hud.coinvalue": "What each coin is worth on this level",
   "title": "Timber Trap",
   "play": "Play",
