@@ -7,7 +7,7 @@ import { NO_GEAR, revive } from '../game/logic/run.ts'
 import { themeFor } from '../game/render3d/themes.ts'
 import { dailyGift, OUTFITS, starsFor } from '../game/logic/rewards.ts'
 import { buy, ITEMS, maxStep, nextPrice, opensAt, type Item } from '../game/logic/shop.ts'
-import { BEAR_SHOT, World } from '../game/render3d/world.ts'
+import { STRIKE, STRIKE_SPEED, World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
 import { loadSave, writeSave } from '../game/storage/save.ts'
 import { setLanguage, t } from '../i18n/index.ts'
@@ -94,6 +94,7 @@ function newRun(i: number, play = false): void {
   run = startRun(all[i], save.seenRotten, old ? { ...save.gear, axe: 0 } : save.gear)
   if (old) { save.oldAxe = false; writeSave(save) }
   banked = false
+  strikeFor = 0
   world.build(run)
   deadFor = 0
   acc = 0
@@ -450,17 +451,19 @@ function watchSpeed(dt: number): void {
   }
 }
 
-let slowFor = 0
+let strikeFor = 0
 function frame(now: number): void {
   const raw = (now - last) / 1000
   const dt = Math.min(0.05, raw)
   last = now
   if (!testMode) watchSpeed(raw)
   // the bear's paw: a moment of slow motion
-  const slow = slowFor > 0 && screen === 'play' ? 0.3 : 1
-  if (slowFor > 0) { slowFor -= raw; if (slowFor <= 0 && screen === 'play') document.body.classList.remove('cine') }
+  // the bear's strike: the run stands still while its shot plays slowly, then carries on
+  const striking = strikeFor > 0 && screen === 'play'
+  const slow = striking ? STRIKE_SPEED : 1
+  if (strikeFor > 0) { strikeFor -= raw; if (strikeFor <= 0 && screen === 'play') document.body.classList.remove('cine') }
   if (screen === 'play') {
-    acc += dt * slow
+    if (!striking) acc += dt
     while (acc >= DT) {
       let act = queued
       queued = 'none'
@@ -484,7 +487,7 @@ function frame(now: number): void {
       if (e === 'bonk') sound.clang()
       if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bear') sound.land()
       // the bear's strike: slow motion and cinema bars while the shot plays (BEAR_SHOT of game time at 0.3 speed)
-      if (e === 'mauled') { sound.clang(); slowFor = BEAR_SHOT / 0.3; document.body.classList.add('cine') }
+      if (e === 'mauled') { sound.clang(); strikeFor = STRIKE; document.body.classList.add('cine') }
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }

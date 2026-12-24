@@ -21,6 +21,8 @@ import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes
 const BEAR_H = 1.45, BEAR_YAW = Math.PI
 /** How long the bear's strike shot lasts, in game time (it plays in slow motion). */
 export const BEAR_SHOT = 0.5
+/** The bear's strike shot in real seconds: the run stands still while the strike plays out slowly (STRIKE_SPEED). */
+export const STRIKE = 1.6, STRIKE_SPEED = 0.35
 /** The beaver: its height (m), and the turn that points the Meshy model's head down the walkway at you. */
 const BEAVER_H = 0.75, BEAVER_YAW = -Math.PI / 2
 /** The pieces of an axe the bear snaps in two. */
@@ -1297,8 +1299,10 @@ export class World {
           this.splinters(p, 1.6)
         }
         this.redressAt = this.time + 0.45
-        // the shot: a cut to a low angle from in front, the bear rearing over him (the game runs slow meanwhile)
-        this.bearShot = this.time + BEAR_SHOT
+        // the shot: the run stands still while it plays (main.ts); a cut to a low angle from the side, the bear reared
+        // over him with its paw coming down, then back to the run
+        this.bearShot = this.time + STRIKE * STRIKE_SPEED
+        this.man.idle()
         this.bearShotSide = run.obs.some((x) => x.ob.kind === 'bear' && x.broke && (x.bx ?? 0) > run.px) ? 1 : -1
         this.snap = true
         this.burst(at, 26, this.mats.chip, 1.3)
@@ -1485,6 +1489,17 @@ export class World {
             const k = Math.max(0, 1 - Math.abs(s.bz - run.pz) / 2.2)
             body.rotation.x = -1.0 * k
             bear.position.y += 0.75 * k
+            // during the shot: up on its hind legs, then the paw swings down across him
+            if (this.time < this.bearShot) {
+              const p = 1 - (this.bearShot - this.time) / (STRIKE * STRIKE_SPEED)
+              const swipe = p < 0.35 ? -p / 0.35 : Math.min(1, (p - 0.35) / 0.15) * 2 - 1
+              body.rotation.x = -1.05 + Math.max(0, swipe) * 0.45
+              body.rotation.z = swipe * 0.35 * this.bearShotSide
+              bear.position.y = 0.8 - Math.max(0, swipe) * 0.3
+              // a step off him, so the two do not overlap in the frame
+              bear.position.x = X(s.bx! + this.bearShotSide * 0.75)
+              bear.position.z = s.bz - o.z + 0.6
+            }
           }
         } else {
           // waiting: heavy breathing, the head low
@@ -1710,11 +1725,12 @@ export class World {
     if (!run.dead && this.time < this.bearShot) {
       // the bear's strike: low and in front of him, a little to the side away from the bear, so both are in the frame
       const h = this.man.root.position
-      const k = 1 - (this.bearShot - this.time) / BEAR_SHOT
-      target = h.clone().add(new Vector3(-this.bearShotSide * X(1) * (2.6 - k * 0.3), 1.45, 3.9 - k * 0.6))
-      look = h.clone().add(new Vector3(this.bearShotSide * X(1) * 0.35, 1.25, 0.4))
+      const k = 1 - (this.bearShot - this.time) / (STRIKE * STRIKE_SPEED)
+      // from the side the bear is not on, a little ahead, so the bear stands over him in the frame; a slow push in
+      target = h.clone().add(new Vector3(-this.bearShotSide * X(1) * (3.4 - k * 0.6), 1.5, 2.2 - k * 0.3))
+      look = h.clone().add(new Vector3(this.bearShotSide * X(1) * 0.3, 1.45, 0.7))
       this.inShot = true
-    } else if (this.inShot) { this.inShot = false; this.snap = true }
+    } else if (this.inShot) { this.inShot = false; this.snap = true; if (!run.dead) this.man.land() }
     if (menu) {
       // in front of him, a little below his face, swaying slowly; he stands in the upper half, above the buttons
       target = new Vector3(X(run.px) + Math.sin(this.time * 0.25) * 0.8, 1.5, run.pz + 4.4)
