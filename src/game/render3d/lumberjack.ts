@@ -347,7 +347,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
 
     const man: Man = {
       root,
-      get axe() { return axes[gearNow.axe]! },
+      get axe() { return axes[gearNow.axe] ?? axes[0]! },
       update(dt) {
         if (biteT > 0) { biteT -= dt; dt *= 0.15 }
         if (swingLeft > 0) {
@@ -380,7 +380,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         }
         const chopping = chopUp.getEffectiveWeight() + spinUp.getEffectiveWeight() > 0.3 && swingLeft > 0
         chopK += ((held || chopping ? 1 : 0) - chopK) * Math.min(1, dt * 14)
-        carry(axes[gearNow.axe]!, chopK)
+        { const a = axes[gearNow.axe]; if (a) carry(a, chopK) }
       },
       run(speed) {
         speedNow = speed
@@ -423,7 +423,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       bite() { biteT = 0.06 },
       idle() { swingLeft = 0; sliding = slideOn = false; idling = true; idleA.reset(); only([idleA], 0.25) },
       dress(g) {
-        gearNow = { axe: MathUtils.clamp(g.axe, 0, 4), helmet: MathUtils.clamp(g.helmet, -1, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
+        gearNow = { axe: MathUtils.clamp(g.axe, -1, 4), helmet: MathUtils.clamp(g.helmet, -1, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
         bonkT = -1
         axes.forEach((a, i) => { a.visible = i === gearNow.axe })
         helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })

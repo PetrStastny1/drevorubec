@@ -278,6 +278,18 @@ test('the charging bear follows your lane: dodge too early and it still gets you
   assert.equal(dodge.gear.axe, 2)
 })
 
+test('after the bear he has no axe: taps chop nothing, a log must be jumped, and a hive no longer stops him', () => {
+  const lv = { coins: [], place: 0, speed: 7, finish: 60, obs: [{ kind: 'log' as const, z: 25, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0 }] }
+  const chop = startRun(lv)
+  chop.mauled = true
+  runUntil(chop, (r) => !!r.dead || r.won, () => 'chop')
+  assert.equal(chop.dead, 'log')
+  const jump = startRun(lv)
+  jump.mauled = true
+  runUntil(jump, (r) => !!r.dead || r.won, (r) => (25 - r.pz < 2.4 && r.py <= 0 ? 'jump' : 'none'))
+  assert.equal(jump.won, true)
+})
+
 test("the beaver's lane gives way; another lane is safe", () => {
   const stay = startRun(trap('beaver', { lanes: 1, len: 2.4 }))
   runUntil(stay, (r) => !!r.dead || r.won, (r) => (r.lane > -1 ? 'left' : 'none'))

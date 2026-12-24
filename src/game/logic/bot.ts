@@ -7,7 +7,9 @@ export function botAct(run: Run): Act {
     const o = s.ob
     const dz = o.z - run.pz
     // a tap a little before the log is in reach waits for it, as players tap
-    if (o.kind === 'log' && !s.done && dz > 0.3 && dz < 2.9 + 0.15 * run.level.speed) return 'chop'
+    // no axe (the bear took it): logs are jumped like the iron one
+    if (o.kind === 'log' && run.mauled && !s.done && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
+    if (o.kind === 'log' && !run.mauled && !s.done && dz > 0.3 && dz < 2.9 + 0.15 * run.level.speed) return 'chop'
     // jump in the middle of the safe window, as a player who has learnt it would, not at the last moment
     if (o.kind === 'iron' && dz > 1.2 && dz < 0.3 * run.level.speed + 0.5 && run.py <= 0.001) return 'jump'
     // a gap now drops you if you run onto it, at any speed: jump a little before the edge, as a player would
@@ -26,7 +28,7 @@ export function botAct(run: Run): Act {
       const rel = s.bz! - run.pz, close = run.level.speed + (rolling ? BARREL_V : 0)
       if (rel > close * 0.3 && rel < close * 0.45) return 'jump'
     }
-    if (o.kind === 'hive' && !s.done && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
+    if (o.kind === 'hive' && !run.mauled && !s.done && dz > -0.5 && dz < 2.2 && !swarmHome(run) && hivePhase(run) < 0.9) return 'chop'
   }
   let bad = 0
   for (const s of run.obs) {

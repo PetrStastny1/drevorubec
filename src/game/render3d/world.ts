@@ -1258,8 +1258,8 @@ export class World {
     if (this.heldFor > 0.12 && !this.standing) { this.standing = true; m.idle() }
     else if (!held && this.standing) { this.standing = false; if (!menu && !run.dead && !run.won && run.py <= 0.001) m.land() }
     m.update(dt)
-    // his old axe from his belt, and no helmet: the bear's paw took it
-    if (this.redressAt > 0 && this.time >= this.redressAt) { this.redressAt = -1; m.dress({ ...run.gear, helmet: -1 }) }
+    // no axe and no helmet for the rest of the level: the bear's paw took them
+    if (this.redressAt > 0 && this.time >= this.redressAt) { this.redressAt = -1; m.dress({ ...run.gear, axe: -1, helmet: -1 }) }
     for (const f of this.flung) {
       f.v.y -= 14 * dt
       f.o.position.addScaledVector(f.v, dt)

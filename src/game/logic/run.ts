@@ -92,7 +92,7 @@ export interface Run {
   taken: boolean[]
   /** Knocks the helmet can still take this run. */
   shield: number
-  /** A bear caught him: axe and helmet smashed, he carries on with an old axe. */
+  /** A bear caught him: axe and helmet smashed; he runs the rest of the level with no axe (logs must be jumped). */
   mauled: boolean
   /** A jump asked for during the jump hint, made at the gap's edge. */
   jumpArmed: boolean
@@ -295,6 +295,8 @@ function onGround(run: Run): boolean {
 }
 
 function tryChop(run: Run): boolean {
+  // no axe left: nothing to chop with
+  if (run.mauled) return false
   let best: ObState | null = null
   let bestDz = 99
   for (const s of run.obs) {
@@ -347,7 +349,7 @@ function tryChop(run: Run): boolean {
 }
 
 function swing(run: Run): void {
-  if (run.t - run.swungAt < 0.3) return
+  if (run.mauled || run.t - run.swungAt < 0.3) return
   run.swungAt = run.t
   run.events.push('swing')
 }
@@ -564,7 +566,8 @@ function hazards(run: Run): void {
         if (!s.done && Math.abs(run.pz - o.z) < 0.6 && Math.abs(run.px - baitX(o)) < 0.9) stung(run, s)
         break
       case 'hive':
-        if (!s.done && o.z - run.pz < 1.6 && o.z - run.pz > -1) run.stopAtZ = o.z - 1.6
+        // (with no axe he cannot cut it down, so he runs on under it)
+        if (!s.done && !run.mauled && o.z - run.pz < 1.6 && o.z - run.pz > -1) run.stopAtZ = o.z - 1.6
         break
     }
   }
