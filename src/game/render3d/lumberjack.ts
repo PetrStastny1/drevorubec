@@ -24,7 +24,7 @@ const GRIP = fit('grip', [2.4, 2])
 // share of the walkway's speed the feet keep up with (1: no sliding at all)
 const STRIDE = fit('stride', [0.8])[0]!
 // in a jump: how much the stride slows (share of the run's), and how much of the jump clip's tuck goes on top
-const LEAP = fit('leap', [0.3, 0.35])
+const LEAP = fit('leap', [1, 0.35])
 const HELMET = fit('helmfit', [0, 0.215, 0.015, 0, 0, 0, 0.65])
 
 /** Drops the forward and sideways drift of the hips, so every clip runs on the spot (the rules move him). */
