@@ -403,7 +403,9 @@ canvas.addEventListener('pointermove', (e) => {
   const th = Math.max(22, Math.min(window.innerWidth, window.innerHeight) * 0.06)
   if (Math.hypot(dx, dy) < th) return
   down.swiped = true
-  queued = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'jump' : 'slide') : dx < 0 ? 'left' : 'right'
+  // a thumb's swipe up or down curves sideways (a right thumb pulls left as it comes down), so up and down get the
+  // wider share: anything within about 53° of vertical counts as a jump or a slide
+  queued = Math.abs(dy) > Math.abs(dx) * 0.75 ? (dy < 0 ? 'jump' : 'slide') : dx < 0 ? 'left' : 'right'
 })
 const release = (e: PointerEvent) => {
   if (!down || down.id !== e.pointerId) return
