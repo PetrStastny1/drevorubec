@@ -112,6 +112,8 @@ function render(html: string, cls = 'veil'): void {
 function show(next: Screen): void {
   document.body.classList.remove('cine')
   screen = next
+  // the tune follows the screen: the quick one while running (quieter when paused), the calm one in the menus, none on the cards
+  sound.music(next === 'play' || next === 'pause' ? 'run' : next === 'dead' || next === 'won' ? 'off' : 'menu', run ? run.level.speed / 7 : 1, next === 'pause' ? 0.35 : 1)
   hud.hidden = !(next === 'play' || next === 'dead')
   if (next === 'play') platform.gameplayStart()
   else platform.gameplayStop()
@@ -164,6 +166,7 @@ function show(next: Screen): void {
         <div class="card">
           <h2>${t('settings')}</h2>
           <button class="btn" data-act="sound">${icon(save.sound ? 'volume2' : 'volumeX')} ${t('sound')}: ${t(save.sound ? 'on' : 'off')}</button>
+          <button class="btn" data-act="music">${icon(save.music ? 'music' : 'volumeX')} ${t('music')}: ${t(save.music ? 'on' : 'off')}</button>
           <div class="help">
             <div>${icon('hand')} ${t(keyboard ? 'keys.chop' : 'help.chop')}</div>
             <div>${icon('arrowBigUp')} ${t(keyboard ? 'keys.jump' : 'help.jump')}</div>
@@ -328,6 +331,8 @@ function nextLeg(): void {
   run.coins = prev.coins; run.shield = prev.shield; run.mauled = prev.mauled; run.gear = prev.gear; run.revived = prev.revived
   renderHud()
   toast(t('endless.leg', { n: e.dist0 }))
+  // the tune quickens with the walkway
+  sound.music('run', run.level.speed / 7)
 }
 
 /** Retry: the same level, or a new endless run. */
@@ -384,6 +389,7 @@ function onAction(e: Event): void {
     case 'settings': settingsBack = screen === 'pause' ? 'pause' : 'title'; show('settings'); break
     case 'back': if (screen === 'shop' && shopBack === 'won') newRun(Math.min(save.unlocked, LEVEL_COUNT - 1)); show(screen === 'settings' ? settingsBack : 'title'); break
     case 'sound': save.sound = !save.sound; sound.setEnabled(save.sound); writeSave(save); show('settings'); break
+    case 'music': save.music = !save.music; sound.setMusic(save.music); writeSave(save); show('settings'); break
     case 'reset':
       if (!resetArmed) { resetArmed = true; show('settings'); break }
       resetArmed = false
@@ -524,9 +530,10 @@ function frame(now: number): void {
       if (e === 'coin') sound.coin()
       if (e === 'chopcoin') { sound.coin(); popCoins(run.lastChop) }
       if (e === 'bonk') sound.clang()
-      if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bear') sound.land()
+      if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree') sound.land()
+      if (e === 'bear') sound.roar()
       // the bear's strike: slow motion and cinema bars while the shot plays (BEAR_SHOT of game time at 0.3 speed)
-      if (e === 'mauled') { sound.clang(); strikeFor = STRIKE; document.body.classList.add('cine') }
+      if (e === 'mauled') { sound.maul(); strikeFor = STRIKE; document.body.classList.add('cine') }
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }
@@ -618,6 +625,7 @@ async function boot(): Promise<void> {
   document.title = t('title')
   $('#loading').textContent = t('loading')
   sound.setEnabled(save.sound)
+  sound.setMusic(save.music)
   sound.setForcedMute(platform.forcedMute())
   platform.onForcedMuteChange((m) => sound.setForcedMute(m))
   world = new World(canvas)
