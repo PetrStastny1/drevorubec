@@ -38,6 +38,10 @@ export class Sound {
   private coinAt = 0
 
   unlock(): void {
+    // iPhone/iPad: play as media, so the volume buttons set the game's loudness and the silent switch does not cut it off
+    // (Safari's Audio Session API; other browsers do not have it and ignore this)
+    const nav = navigator as Navigator & { audioSession?: { type: string } }
+    if (nav.audioSession && nav.audioSession.type !== 'playback') { try { nav.audioSession.type = 'playback' } catch { /* not allowed here */ } }
     if (!this.ctx) {
       try {
         this.ctx = new AudioContext()
