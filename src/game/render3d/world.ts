@@ -1388,6 +1388,8 @@ export class World {
           body.rotation.x = Math.sin(g) * 0.12 * Math.min(1, age * 2)
           // it turns a little towards the lane it swerves into
           bear.rotation.y = Math.max(-0.5, Math.min(0.5, (s.bx! - (s.toX ?? s.bx!)) * 0.4))
+          // committed: it lunges, head up and paws forward (the moment to dodge)
+          if (s.hopped && !s.broke) { body.rotation.x -= 0.28; bear.position.y += 0.12 }
           // the paw: it rears up as it reaches him, then drops back down and runs on
           if (s.broke) {
             const k = Math.max(0, 1 - Math.abs(s.bz - run.pz) / 2.2)

@@ -1,5 +1,5 @@
 // The run: pure, deterministic rules at a fixed 60 Hz step. No DOM, no clock, no randomness.
-import { BARREL_LEAD, BARREL_V, BEAR_LEAD, BEAR_V, ROLLTREE_FALL, SEESAW_FLIGHT, type Coin, type Level, type Ob } from './levels.ts'
+import { BARREL_LEAD, BARREL_V, BEAR_COMMIT, BEAR_LEAD, BEAR_V, ROLLTREE_FALL, SEESAW_FLIGHT, type Coin, type Level, type Ob } from './levels.ts'
 
 export const DT = 1 / 60
 export const LANE_W = 1.6
@@ -449,7 +449,7 @@ function hazards(run: Run): void {
         break
       }
       case 'bear': {
-        // a bear charges down a lane; once it is under way it swerves into the lane you are in
+        // a bear charges at you and follows whatever lane you take, until it is nearly on you: then it commits
         if (!s.triggered && o.z - run.pz < run.level.speed * BEAR_LEAD) {
           s.triggered = true
           s.t0 = run.t
@@ -460,8 +460,12 @@ function hazards(run: Run): void {
         if (s.triggered && !s.done) {
           const age = run.t - s.t0
           s.bz = o.z - BEAR_V * age
-          if (age >= 0.6 && !s.hopped) { s.hopped = true; s.toX = run.lane * LANE_W }
-          s.bx! += clamp(s.toX! - s.bx!, -5 * DT, 5 * DT)
+          const ttc = (s.bz - run.pz) / (run.level.speed + BEAR_V)
+          if (!s.broke && !s.hopped) {
+            if (age >= 0.3) s.toX = run.lane * LANE_W
+            if (ttc < BEAR_COMMIT) s.hopped = true
+          }
+          s.bx! += clamp(s.toX! - s.bx!, -7 * DT, 7 * DT)
           // too big to jump; its paw smashes the axe and the helmet, and he runs on with his old axe
           if (!s.broke && Math.abs(run.pz - s.bz) < 0.7 && Math.abs(run.px - s.bx!) < 0.95) {
             // it swerves off past him and runs on

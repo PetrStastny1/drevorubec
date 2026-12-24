@@ -34,12 +34,9 @@ export function botAct(run: Run): Act {
     const dz = o.z - run.pz
     if ((o.kind === 'pile' || o.kind === 'bait' || o.kind === 'spill') && dz > -0.5 && dz < 9) bad |= o.lanes
     if ((o.kind === 'rot' || o.kind === 'beaver') && dz > -2.5 && dz < 9) bad |= o.lanes
-    // the charging bear: keep out of its lane, and of the lane it swerves into
-    if (o.kind === 'bear' && !s.done) {
-      if (!s.triggered && dz < 14) bad |= o.lanes
-      if (s.triggered && s.bz! - run.pz > -1 && s.bz! - run.pz < 14)
-        for (const x of [s.bx!, s.toX!]) bad |= laneBit(Math.max(-1, Math.min(1, Math.round(x / LANE_W))))
-    }
+    // the charging bear follows your lane: wait for it to commit, then step out of its way
+    if (o.kind === 'bear' && !s.done && !s.broke && s.hopped && s.bz! - run.pz > -1)
+      for (const x of [s.bx!, s.toX!]) bad |= laneBit(Math.max(-1, Math.min(1, Math.round(x / LANE_W))))
     if (o.kind === 'seesaw' && !s.triggered && dz > -0.6 && dz < 9) bad |= o.lanes
     if (o.kind === 'swing' && !s.done && dz > -0.7 && dz < Math.min(14, run.level.speed * 1.05)) {
       // it is aimed at your lane until about a second out, so a player (and the bot) reacts in that last second

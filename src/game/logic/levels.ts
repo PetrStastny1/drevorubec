@@ -43,11 +43,13 @@ const branch = (z: number, tutorial = false) => ob('branch', z, { tutorial })
 const drop = (z: number) => ob('drop', z)
 /** A log on two ropes swinging across the path. */
 const swingLog = (z: number, phase: number) => ob('swing', z, { phase })
-/** A bear charging down a lane at you; it swerves into your lane once. Dodge it: if its paw catches you, you live, but
+/** A bear charging down the walkway at you; it follows your lane until it is nearly on you, then commits. Dodge it: if its paw catches you, you live, but
  * your axe and helmet are smashed for the rest of the level (you carry on with an old axe). */
 const bear = (z: number, lane: number) => ob('bear', z, { lanes: lane })
 /** The charging bear: how fast it runs (m/s) and how many seconds of your run ahead it sets off. */
-export const BEAR_V = 4.5, BEAR_LEAD = 2.6
+export const BEAR_V = 5.5, BEAR_LEAD = 2.8
+/** Seconds before it reaches you that the bear stops following your lane and commits: the moment to dodge. */
+export const BEAR_COMMIT = 0.42
 /** A beaver gnawing the post beside an edge lane: the planks of that lane give way just before you get there. */
 const beaver = (z: number, side: -1 | 1) => ob('beaver', z, { lanes: side < 0 ? 1 : 4, len: BEAVER_LEN })
 /** A seesaw sticking into an edge lane with a log on its far end, outside the railing: step on it and the log comes down on you. */
@@ -129,7 +131,7 @@ export function coinsFor(level: Level): Coin[] {
       case 'tree': trail(o.z - 9, o.z - 3, 0); break
       case 'hive': row(o.z + 1, COIN_LOW, 2); break
       // a trail in the bear's lane, up to about where it would meet you
-      case 'bear': { const meet = o.z - BEAR_V * (level.speed * BEAR_LEAD) / (level.speed + BEAR_V); trail(meet - 4, meet - 1, laneOf(o.lanes)); break }
+      case 'bear': { const meet = o.z - BEAR_V * (level.speed * BEAR_LEAD) / (level.speed + BEAR_V); trail(meet - 3, meet, laneOf(o.lanes)); break }
       // where a greedy jump peaks, so it comes down in the gap that follows
       case 'branch': row(o.z, 0.55); break
       case 'drop': row(o.z, COIN_HIGH - 0.2, 2); break
