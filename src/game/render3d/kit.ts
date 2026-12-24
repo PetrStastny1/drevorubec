@@ -5,7 +5,7 @@ import { Box3, Matrix4, Vector3, type BufferGeometry, type Material, type Mesh, 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
-export const KIT = ['tree_yellow', 'tree_green', 'tree_orange', 'tree_blossom', 'pine', 'pine_snow', 'mushrooms', 'fern', 'boulder', 'stump', 'bush', 'birch_log', 'logpile', 'post', 'hive', 'bear'] as const
+export const KIT = ['tree_yellow', 'tree_green', 'tree_orange', 'tree_blossom', 'pine', 'pine_snow', 'mushrooms', 'fern', 'boulder', 'stump', 'bush', 'birch_log', 'logpile', 'post', 'hive', 'bear', 'beaver'] as const
 export type KitName = (typeof KIT)[number]
 export interface Piece { geo: BufferGeometry; mat: Material; /** Width and depth for a height of 1. */ w: number; d: number }
 

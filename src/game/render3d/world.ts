@@ -3,7 +3,7 @@ import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
-  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, CapsuleGeometry, LatheGeometry, Vector2, Shape as Outline, type Material, type Texture,
+  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
@@ -17,6 +17,8 @@ import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes
 
 /** The charging bear: its height (m), and the turn that faces the Meshy model down the walkway at you. */
 const BEAR_H = 1.45, BEAR_YAW = Math.PI
+/** The beaver: its height (m), and the turn that points the Meshy model's head down the walkway at you. */
+const BEAVER_H = 0.75, BEAVER_YAW = -Math.PI / 2
 /** The pieces of an axe the bear snaps in two. */
 const AXE_STEEL = new MeshLambertMaterial({ color: '#a7b0ba' }), AXE_WOOD = new MeshLambertMaterial({ color: '#8a5a2b' })
 
@@ -994,28 +996,19 @@ export class World {
         break
       }
       case 'beaver': {
-        // a beaver at the post beside its lane, gnawing it to an hourglass; chips fly
-        // the side in the picture (logic x is mirrored there)
+        // a beaver (Meshy) sitting on the boards of its lane by the railing, gnawing through them; chips fly
         const side = Math.sign(X(baitX(o)))
-        const g = new Group()
-        const post = new Mesh(new LatheGeometry([0.14, 0.14, 0.05, 0.14, 0.15].map((r, k) => new Vector2(r, k * 0.35)), 10), this.mats.post)
-        g.add(post)
+        const p = this.kit.beaver
+        const body = new Mesh(p.geo, p.mat)
+        body.castShadow = true
+        body.scale.setScalar(BEAVER_H)
+        // along the railing, facing you as you come, so its face and teeth show
+        body.rotation.y = BEAVER_YAW
         const beaver = new Group()
-        const body = new Mesh(new CapsuleGeometry(0.16, 0.22, 4, 10), this.mats.fur)
-        body.rotation.z = 0.5
-        const head = new Mesh(new SphereGeometry(0.12, 10, 8), this.mats.fur)
-        head.position.set(-side * 0.14, 0.22, 0)
-        const teeth = new Mesh(new BoxGeometry(0.05, 0.06, 0.02), this.mats.tooth)
-        teeth.position.set(-side * 0.25, 0.18, 0)
-        const tail = new Mesh(new BoxGeometry(0.3, 0.03, 0.16), this.mats.furDark)
-        tail.position.set(side * 0.22, -0.18, 0)
-        beaver.add(body, head, teeth, tail)
-        beaver.position.set(side * 0.35, 0.4, 0)
-        beaver.scale.setScalar(1.9)
-        g.add(beaver)
-        g.position.set(side * (HALF + 0.12), 0, o.len * 0.5)
-        root.add(g)
-        parts.push(g, beaver)
+        beaver.add(body)
+        beaver.position.set(X(baitX(o)) + side * 0.8, 0, o.len * 0.5)
+        root.add(beaver)
+        parts.push(beaver, body)
         break
       }
       case 'seesaw': {
@@ -1445,13 +1438,23 @@ export class World {
         bear.visible = !(s.done && s.bz !== undefined && s.bz < run.pz - 6)
       }
       if (o.kind === 'beaver') {
-        const [, beaver] = v.parts as [Group, Group]
-        beaver.position.y = 0.4 + Math.abs(Math.sin(this.time * 18)) * 0.03
-        // chips fly from the post while it gnaws (only near enough to see)
-        const dz = o.z - run.pz
-        if (!s.broke && dz > 0 && dz < 35 && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3)) {
-          const at = new Vector3(X(baitX(o)) * 1.0 + Math.sign(X(baitX(o))) * 0.9, 0.5, o.z + o.len * 0.5)
-          this.burst(at, 3, this.mats.chip, 0.35)
+        const [beaver, body] = v.parts as [Group, Mesh]
+        const side = Math.sign(X(baitX(o)))
+        if (!s.broke) {
+          // gnawing: the head dips into the boards again and again, the body rocking with each bite
+          const bite = Math.abs(Math.sin(this.time * 14 + o.z))
+          body.rotation.z = 0.15 + bite * 0.18
+          beaver.position.y = bite * 0.03
+          const dz = o.z - run.pz
+          if (dz > 0 && dz < 35 && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
+            const at = new Vector3(X(baitX(o)) + side * 0.8, 0.12, o.z + o.len * 0.5 - 0.6)
+            this.burst(at, 5, this.mats.chip, 0.5)
+          }
+        } else {
+          // the boards give way: it dives off the side of the walkway
+          const k = Math.min(1, (t - s.t0) / 0.6)
+          beaver.position.set(X(baitX(o)) + side * (0.8 + k * 1.6), Math.sin(k * Math.PI) * 0.7 - k * k * 2.5, o.len * 0.5)
+          body.rotation.z = 0.15 + k * 2.2
         }
       }
       if (o.kind === 'seesaw') {
