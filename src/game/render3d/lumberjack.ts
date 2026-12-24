@@ -2,7 +2,7 @@
 // shop gear (axes, helmets, boots) as separate Meshy models hung on his bones. Files in public/models/, made from the owner's
 // pictures (see THIRD_PARTY_NOTICES.md). Legs keep running while the upper body chops (separate upper and lower actions).
 import {
-  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Group, LoopOnce, LoopRepeat, MathUtils, Matrix4, Quaternion, Vector3,
+  AnimationClip, AnimationMixer, AnimationUtils, Box3, Color, Euler, Group, LoopOnce, LoopRepeat, MathUtils, Matrix4, Quaternion, Vector3,
   VectorKeyframeTrack, type AnimationAction, type Bone, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type SkinnedMesh,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -209,6 +209,21 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     axeLook(axes[4]!, 'aforge', 'vec3(0.09, 0.07, 0.06)', 'vec3(0.14, 0.13, 0.14)', 'vec3(1.1, 0.28, 0.02)')
     let gearNow = { axe: 0, helmet: 0, boots: 0 }
 
+    // the run clip twists and rocks the trunk a lot from side to side; on the walkway that reads as wriggling, so the spine
+    // keeps only part of its twist and side-bend; the forward lean and the arm swing stay (?calm=k)
+    const CALM = fit('calm', [0.5])[0]!
+    const spine = [bones.Spine, bones.Spine1, bones.Spine2].filter((b): b is Bone => !!b)
+    const spineRest = spine.map((b) => b.quaternion.clone())
+    const qRel = new Quaternion(), eRel = new Euler()
+    // keeps the forward lean (x), takes part of the twist (y) and the side-bend (z) out
+    const untwist = () => spine.forEach((b, i) => {
+      const rest = spineRest[i]!
+      qRel.copy(rest).invert().multiply(b.quaternion)
+      eRel.setFromQuaternion(qRel, 'XZY')
+      eRel.y *= 1 - CALM
+      eRel.z *= 1 - CALM
+      b.quaternion.copy(rest).multiply(qRel.setFromEuler(eRel))
+    })
     const fingers = ['Index', 'Middle', 'Ring'].flatMap((f) => [1, 2, 3].map((n) => bones[`RightHand${f}${n}`])).filter((b): b is Bone => !!b)
     const curl = new Quaternion().setFromAxisAngle(new Vector3(GRIP[1] === 0 ? 1 : 0, GRIP[1] === 1 ? 1 : 0, GRIP[1] === 2 ? 1 : 0), GRIP[0]! / 3)
     const mixer = new AnimationMixer(model)
@@ -371,6 +386,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         mixer.update(dt)
         // the clips leave the hand open; close the right fist round the axe handle
         for (const b of fingers) b.quaternion.multiply(curl)
+        if (!held && !idling && swingLeft <= 0 && staggerT <= 0) untwist()
         // a real wood-splitter's blow on top of the clip: he leans back and heaves the axe high over his head,
         // then throws his whole back into it and brings it down hard (?heave=back,raise,forward,strike)
         if (swingLeft > 0 && chopUp.getEffectiveWeight() > 0.3) {
@@ -436,7 +452,9 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       slide(on) { slideOn = on },
       bonk(last) { bonkT = 0; bonkLast = last },
     }
-    ;(man as Man & { probe(): unknown }).probe = () => all.filter((x) => x.isScheduled()).map((x) => `${x.getClip().name}:${x.getEffectiveWeight().toFixed(2)}${x.paused ? 'P' : ''}@${x.timeScale.toFixed(2)}`).join(' ')
+    // the shoulder line's turn (degrees) and tilt, for the capture tools
+    const tw = () => { const l = at(bones.LeftArm!), r = at(bones.RightArm!); return `tw:${(Math.atan((r.z - l.z) / (r.x - l.x)) * 57.3).toFixed(1)} tl:${(Math.atan2(r.y - l.y, Math.hypot(r.x - l.x, r.z - l.z)) * 57.3).toFixed(1)}` }
+    ;(man as Man & { probe(): unknown }).probe = () => tw() + ' ' + all.filter((x) => x.isScheduled()).map((x) => `${x.getClip().name}:${x.getEffectiveWeight().toFixed(2)}${x.paused ? 'P' : ''}@${x.timeScale.toFixed(2)}`).join(' ')
     ;(man as Man & { stagger(): void }).stagger = () => { swingLeft = 0; staggerT = 0.3; const a = deaths.knock!; a.reset(); a.timeScale = 1.0; only([a], 0.05) }
     ;(man as Man & { helmet(): Object3D | null }).helmet = () => helmets[gearNow.helmet] ?? null
     ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
