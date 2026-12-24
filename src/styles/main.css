@@ -138,7 +138,6 @@ body { font-family: var(--font); color: var(--cream); user-select: none; -webkit
 .item.extra .pic { background: #7a4fa0; color: #fff; }
 .maxed.locked { opacity: 0.7; }
 
-.credits { margin: 0.5rem 0 0; font-size: var(--text-s); opacity: 0.7; text-align: center; }
 
 /* the slow-motion death shot: cinema bars slide in */
 body::before, body::after { content: ''; position: fixed; left: 0; right: 0; height: 11vh; background: var(--cine-bar); z-index: 5; pointer-events: none; transition: transform var(--cine-in) ease-out; }

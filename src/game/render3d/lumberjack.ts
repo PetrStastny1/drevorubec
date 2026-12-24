@@ -98,7 +98,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
   const chop = cut(clip('Charged_Axe_Chop'), 'chop', CHOP[0]!, CHOP[1]!)
   const spin = cut(clip('Axe_Spin_Attack'), 'spin', 0.55, 1.35)
   // from the take-off, without the crouch before it
-  const jumpClip = cut(clip('Jump_Run_inplace'), 'jump', 0.2, 1.05)
+  const jumpClip = cut(clips.get('Jump_Run_inplace') ?? clip('Jump_Run'), 'jump', 0.2, 1.05)
 
   return () => {
     const model = clone(source)
@@ -302,7 +302,8 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     // the axe stays in the fist exactly as it was gripped (the handle through the curled fingers); instead the wrist
     // turns so that handle points where it should: up beside his shoulder when he runs, on along his forearm in a chop
     const hand = bones.RightHand!, fore = hand.parent as Bone
-    const mid1 = bones.RightHandMiddle1!, mid2 = bones.RightHandMiddle2!, thumb = bones.RightHandThumb2 ?? bones.RightHandThumb1!
+    // the rig may have the middle joints of the fingers or only the base and the tip
+    const mid1 = bones.RightHandMiddle1!, mid2 = bones.RightHandMiddle2 ?? bones.RightHandMiddle3!, thumb = bones.RightHandThumb2 ?? bones.RightHandThumb3 ?? bones.RightHandThumb1!
     const fist = new Vector3(), tmp = new Vector3(), hQ = new Quaternion(), hM = new Matrix4(), hX = new Vector3(), hY = new Vector3(), hZ = new Vector3()
     // the handle runs along the curl axis of the fingers, through the middle of the fist, head on the thumb side
     // measured once in the hand's own frame and then kept rigid: the run clip wiggles the fingers, and following them
