@@ -263,16 +263,19 @@ test('the bees sting you where you stand, on the walkway', () => {
 const trap = (kind: string, extra: Record<string, unknown> = {}) =>
   ({ coins: [], place: 0, speed: 7.6, finish: 40, obs: [{ kind, z: 20, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0, ...extra }] }) as never
 
-test('the sleeping bear: chop it or run into it and it gets you; jump it and you are through', () => {
-  const chop = startRun(trap('bear'))
-  runUntil(chop, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 3 ? 'chop' : 'none'))
-  assert.equal(chop.dead, 'bear')
-  const run = startRun(trap('bear'))
-  runUntil(run, (r) => !!r.dead || r.won)
-  assert.equal(run.dead, 'bear')
-  const jump = startRun(trap('bear'))
-  runUntil(jump, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 2.4 && r.py <= 0 ? 'jump' : 'none'))
-  assert.equal(jump.won, true)
+test('the charging bear swerves into your lane; its paw smashes axe and helmet but you live; a dodge gets you past', () => {
+  const gear = { ...NO_GEAR, axe: 2, helmet: 2 }
+  const hit = startRun(trap('bear', { lanes: 1, z: 30 }), false, gear)
+  runUntil(hit, (r) => !!r.dead || r.won)
+  assert.equal(hit.won, true)
+  assert.equal(hit.mauled, true)
+  assert.equal(hit.gear.axe, 0)
+  assert.equal(hit.shield, 0)
+  const dodge = startRun(trap('bear', { lanes: 1, z: 30 }), false, gear)
+  runUntil(dodge, (r) => !!r.dead || r.won, (r) => { const s = r.obs[0]!; return s.hopped && Math.abs(s.bz! - r.pz) < 5 && r.lane === 0 ? 'left' : 'none' })
+  assert.equal(dodge.won, true)
+  assert.equal(dodge.mauled, false)
+  assert.equal(dodge.gear.axe, 2)
 })
 
 test("the beaver's lane gives way; another lane is safe", () => {

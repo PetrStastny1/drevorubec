@@ -15,6 +15,9 @@ import { loadKit, type KitName, type Piece } from './kit.ts'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
+/** The charging bear: its height (m), and the turn that faces the Meshy model down the walkway at you. */
+const BEAR_H = 1.45, BEAR_YAW = Math.PI
+
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
 const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
@@ -215,6 +218,8 @@ export class World {
   private cloudSeeds: { x: number; y: number; z: number; s: number }[] = []
   private birds: Mesh[] = []
   private punch = 0
+  private flung: { o: Object3D; v: Vector3; w: Vector3; life: number }[] = []
+  private redressAt = -1
   /** Slowed time since the run ended, and the bees that come for him. */
   private deathT = 0
   private replayT = 0
@@ -972,45 +977,17 @@ export class World {
         break
       }
       case 'bear': {
-        // a big brown bear asleep across the whole path; from afar much like a log, but smooth, with ears and a snout
-        const bear = new Group()
-        const len = HALF * 2 - 0.3
-        const body = new Mesh(new CapsuleGeometry(0.42, len - 0.8, 6, 14).rotateZ(Math.PI / 2), this.mats.fur)
-        body.position.y = 0.42
-        body.scale.set(1, 0.85, 1.05)
+        // a grizzly (Meshy) waiting in its lane, then charging at you down the walkway
+        const p = this.kit.bear
+        const body = new Mesh(p.geo, p.mat)
         body.castShadow = true
+        body.scale.setScalar(BEAR_H)
+        body.rotation.y = BEAR_YAW
+        const bear = new Group()
         bear.add(body)
-        const side = o.phase > 0.5 ? 1 : -1
-        const head = new Group()
-        const skull = new Mesh(new SphereGeometry(0.5, 14, 10), this.mats.fur)
-        const snout = new Mesh(new SphereGeometry(0.17, 10, 8), this.mats.snout)
-        snout.position.set(side * 0.1, -0.1, -0.42)
-        snout.scale.setScalar(1.4)
-        const nose = new Mesh(new SphereGeometry(0.06, 8, 6), this.mats.nose)
-        nose.position.set(side * 0.12, -0.02, -0.64)
-        nose.scale.setScalar(1.4)
-        for (const ex of [-0.18, 0.18]) {
-          const ear = new Mesh(new SphereGeometry(0.16, 8, 6), this.mats.furDark)
-          ear.position.set(ex * 1.5, 0.44, 0.02)
-          head.add(ear)
-          // eyes shut: two dark little lines
-          const eye = new Mesh(new BoxGeometry(0.09, 0.015, 0.02), this.mats.nose)
-          eye.position.set(ex * 0.9, 0.12, -0.46)
-          head.add(eye)
-        }
-        head.add(skull, snout, nose)
-        head.position.set(side * (len / 2 - 0.2), 0.62, -0.1)
-        bear.add(head)
-        // a paw tucked in front, and the breath: little white puffs rising from the nose
-        const paw = new Mesh(new CapsuleGeometry(0.13, 0.35, 4, 8).rotateZ(Math.PI / 2), this.mats.fur)
-        paw.position.set(side * (len / 2 - 0.6), 0.16, -0.38)
-        bear.add(paw)
-        const puffs = new Group()
-        for (let k = 0; k < 3; k++) puffs.add(new Mesh(new SphereGeometry(0.11, 8, 6), this.mats.breath))
-        puffs.position.set(side * (len / 2 - 0.1), 0.7, -0.8)
-        bear.add(puffs)
+        bear.position.set(X(baitX(o)), 0, 0)
         root.add(bear)
-        parts.push(bear, head, puffs, paw)
+        parts.push(bear, body)
         break
       }
       case 'beaver': {
@@ -1226,6 +1203,25 @@ export class World {
       if (e === 'revive') { this.man.land(); this.snap = true }
       if (e === 'win') { const c = (this.man as Man & { cheer?: () => void }).cheer; if (c) c(); else this.man.idle() }
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
+      if (e === 'mauled') {
+        // the bear's paw: the helmet flies off, the axe is smashed out of his hand in two; he pulls out his old axe
+        this.man.bonk(true)
+        const axe = this.man.axe
+        if (axe.visible) {
+          axe.updateWorldMatrix(true, false)
+          for (const half of [0, 1]) {
+            const c = axe.clone()
+            axe.matrixWorld.decompose(c.position, c.quaternion, c.scale)
+            if (half) c.scale.multiplyScalar(0.6)
+            this.scene.add(c)
+            this.flung.push({ o: c, v: new Vector3((half ? 1.5 : -2.2), 4.5 + half, 2 - half * 3), w: new Vector3(9, half ? -6 : 7, 4), life: 1.4 })
+          }
+          axe.visible = false
+        }
+        this.redressAt = this.time + 0.7
+        this.burst(new Vector3(X(run.px), 1.3, run.pz + 0.3), 22, this.mats.chip, 1.2)
+        this.shake = Math.max(this.shake, 0.45)
+      }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
       if (e === 'chop') this.chopAt.push({ at: this.time + (Math.max(0, ...run.obs.map((s, i) => (s.done && s.t0 > run.t - 0.1 ? this.chopLead[i] ?? 0 : 0)))), streak: run.chopStreak })
     }
@@ -1262,6 +1258,16 @@ export class World {
     if (this.heldFor > 0.12 && !this.standing) { this.standing = true; m.idle() }
     else if (!held && this.standing) { this.standing = false; if (!menu && !run.dead && !run.won && run.py <= 0.001) m.land() }
     m.update(dt)
+    // his old axe from his belt, and no helmet: the bear's paw took it
+    if (this.redressAt > 0 && this.time >= this.redressAt) { this.redressAt = -1; m.dress({ ...run.gear, helmet: -1 }) }
+    for (const f of this.flung) {
+      f.v.y -= 14 * dt
+      f.o.position.addScaledVector(f.v, dt)
+      f.o.rotation.x += f.w.x * dt; f.o.rotation.y += f.w.y * dt; f.o.rotation.z += f.w.z * dt
+      f.life -= dt
+      if (f.life <= 0) this.scene.remove(f.o)
+    }
+    this.flung = this.flung.filter((f) => f.life > 0)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
     if (this.coins) this.coins.visible = !run.dead && !replay
     // in the bees' replay he stays on the boards (in play he runs off the edge to get away from them)
@@ -1373,25 +1379,26 @@ export class World {
         b.visible = !(s.done && s.bz !== undefined && s.bz < run.pz - 6)
       }
       if (o.kind === 'bear') {
-        const [bear, head, puffs, paw] = v.parts as [Group, Group, Group, Mesh]
-        // asleep: slow breaths, the body rising and falling, puffs drifting up from the nose
-        const breath = Math.sin(this.time * 1.6 + o.z)
-        bear.children[0]!.scale.y = 0.85 + 0.03 * breath
-        puffs.children.forEach((p, k) => {
-          const ph = (this.time * 0.6 + k / 3) % 1
-          p.position.set(0, ph * 0.7, -ph * 0.2)
-          p.scale.setScalar(0.5 + ph * 1.2)
-          p.visible = ph < 0.85
-        })
-        if (s.triggered) {
-          // woken: he heaves up on his hind legs, head up, and a big paw sweeps
-          const k = Math.min(1, (t - s.t0) / 0.35)
-          bear.position.y = k * 1.0
-          bear.rotation.x = -k * 0.6
-          head.position.y = 0.62 + k * 0.6
-          paw.rotation.x = -Math.sin(Math.min(1, (t - s.t0) / 0.5) * Math.PI) * 1.6
-          puffs.visible = false
+        const [bear, body] = v.parts as [Group, Mesh]
+        if (s.triggered && s.bz !== undefined) {
+          const age = t - s.t0
+          // the gallop: a bounding bob and rock, quicker as it gets going
+          const g = this.time * 11 + o.z
+          bear.position.set(X(s.bx!), Math.abs(Math.sin(g)) * 0.16, s.bz - o.z)
+          body.rotation.x = Math.sin(g) * 0.12 * Math.min(1, age * 2)
+          // it turns a little towards the lane it swerves into
+          bear.rotation.y = Math.max(-0.5, Math.min(0.5, (s.bx! - (s.toX ?? s.bx!)) * 0.4))
+          // the paw: it rears up as it reaches him, then drops back down and runs on
+          if (s.broke) {
+            const k = Math.max(0, 1 - Math.abs(s.bz - run.pz) / 2.2)
+            body.rotation.x = -0.7 * k
+            bear.position.y += 0.5 * k
+          }
+        } else {
+          // waiting: heavy breathing, the head low
+          body.rotation.x = Math.sin(this.time * 2.2 + o.z) * 0.03
         }
+        bear.visible = !(s.done && s.bz !== undefined && s.bz < run.pz - 6)
       }
       if (o.kind === 'beaver') {
         const [, beaver] = v.parts as [Group, Group]

@@ -6,7 +6,7 @@ export function starsFor(run: Run): number {
   if (!run.won) return 0
   const all = run.level.coins.length
   const share = all ? run.picked / all : 1
-  if (share >= 0.85 && run.shield === run.gear.helmet && !run.revived) return 3
+  if (share >= 0.85 && run.shield === run.gear.helmet && !run.revived && !run.mauled) return 3
   return share >= 0.5 ? 2 : 1
 }
 

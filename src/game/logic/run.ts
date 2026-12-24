@@ -1,5 +1,5 @@
 // The run: pure, deterministic rules at a fixed 60 Hz step. No DOM, no clock, no randomness.
-import { BARREL_LEAD, BARREL_V, ROLLTREE_FALL, SEESAW_FLIGHT, type Coin, type Level, type Ob } from './levels.ts'
+import { BARREL_LEAD, BARREL_V, BEAR_LEAD, BEAR_V, ROLLTREE_FALL, SEESAW_FLIGHT, type Coin, type Level, type Ob } from './levels.ts'
 
 export const DT = 1 / 60
 export const LANE_W = 1.6
@@ -61,7 +61,7 @@ export interface ObState {
   broke: boolean
 }
 
-export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland' | 'barrel' | 'bearwake' | 'beaver' | 'seesaw' | 'rolltree'
+export type RunEvent = 'chop' | 'jump' | 'land' | 'swing' | 'tree' | 'bees' | 'hive' | 'die' | 'win' | 'plank' | 'coin' | 'bonk' | 'spill' | 'slide' | 'drop' | 'revive' | 'chopcoin' | 'treeland' | 'barrel' | 'bear' | 'mauled' | 'beaver' | 'seesaw' | 'rolltree'
 
 export interface Run {
   level: Level
@@ -92,6 +92,8 @@ export interface Run {
   taken: boolean[]
   /** Knocks the helmet can still take this run. */
   shield: number
+  /** A bear caught him: axe and helmet smashed, he carries on with an old axe. */
+  mauled: boolean
   /** A jump asked for during the jump hint, made at the gap's edge. */
   jumpArmed: boolean
   /** Sliding under something until this time. */
@@ -122,7 +124,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
-    dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), shield: gear.helmet, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
+    dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), shield: gear.helmet, mauled: false, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
     sinking: false,
@@ -301,7 +303,7 @@ function tryChop(run: Run): boolean {
     const dz = o.z - run.pz
     let reachable = false
     const reach = REACH + 0.5 * run.gear.axe
-    if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive' || o.kind === 'bear') reachable = dz > 0.2 && dz < reach
+    if (o.kind === 'log' || o.kind === 'iron' || o.kind === 'hive') reachable = dz > 0.2 && dz < reach
     if (o.kind === 'bait') reachable = dz > 0.2 && dz < reach + 0.5 && Math.abs(baitX(o) - run.px) < 2
     if (reachable && dz < bestDz) { best = s; bestDz = dz }
   }
@@ -324,13 +326,6 @@ function tryChop(run: Run): boolean {
       best.done = true
       best.t0 = run.t
       die(run, 'iron')
-      break
-    case 'bear':
-      // that was no log: the axe wakes a bear, and it sweeps him off the walkway
-      best.triggered = true
-      best.t0 = run.t
-      run.events.push('bearwake')
-      die(run, 'bear')
       break
     case 'bait':
       stung(run, best)
@@ -380,10 +375,8 @@ function hazards(run: Run): void {
     switch (o.kind) {
       case 'log':
       case 'iron':
-      case 'bear':
         if (!s.done && run.pz > o.z - 0.55 && run.pz < o.z + 0.5 && run.py < 0.62) {
           if (o.kind === 'iron') return die(run, 'ironrun')
-          if (o.kind === 'bear') { s.triggered = true; s.t0 = run.t; run.events.push('bearwake'); return die(run, 'bear') }
           hit(run, 'log', s)
           if (run.dead) return
         }
@@ -451,6 +444,35 @@ function hazards(run: Run): void {
           // it falls across the path, then rolls at you; lying or rolling, it has to be jumped
           s.bz = o.z - BARREL_V * Math.max(0, age - ROLLTREE_FALL)
           if (age > ROLLTREE_FALL * 0.7 && Math.abs(run.pz - s.bz) < 0.6 && run.py < 0.85) { hit(run, 'rolltree', s); if (run.dead) return }
+          if (s.bz < run.pz - 4) s.done = true
+        }
+        break
+      }
+      case 'bear': {
+        // a bear charges down a lane; once it is under way it swerves into the lane you are in
+        if (!s.triggered && o.z - run.pz < run.level.speed * BEAR_LEAD) {
+          s.triggered = true
+          s.t0 = run.t
+          s.bx = s.toX = baitX(o)
+          s.bz = o.z
+          run.events.push('bear')
+        }
+        if (s.triggered && !s.done) {
+          const age = run.t - s.t0
+          s.bz = o.z - BEAR_V * age
+          if (age >= 0.6 && !s.hopped) { s.hopped = true; s.toX = run.lane * LANE_W }
+          s.bx! += clamp(s.toX! - s.bx!, -5 * DT, 5 * DT)
+          // too big to jump; its paw smashes the axe and the helmet, and he runs on with his old axe
+          if (!s.broke && Math.abs(run.pz - s.bz) < 0.7 && Math.abs(run.px - s.bx!) < 0.95) {
+            // it swerves off past him and runs on
+            s.toX = s.bx! + (s.bx! > 0 ? -1 : 1) * 1.3
+            s.broke = true
+            run.mauled = true
+            run.shield = 0
+            run.chopStreak = 0
+            run.gear = { ...run.gear, axe: 0, helmet: 0 }
+            run.events.push('mauled')
+          }
           if (s.bz < run.pz - 4) s.done = true
         }
         break

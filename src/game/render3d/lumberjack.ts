@@ -423,7 +423,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       bite() { biteT = 0.06 },
       idle() { swingLeft = 0; sliding = slideOn = false; idling = true; idleA.reset(); only([idleA], 0.25) },
       dress(g) {
-        gearNow = { axe: MathUtils.clamp(g.axe, 0, 4), helmet: MathUtils.clamp(g.helmet, 0, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
+        gearNow = { axe: MathUtils.clamp(g.axe, 0, 4), helmet: MathUtils.clamp(g.helmet, -1, 4), boots: MathUtils.clamp(g.boots, 0, 4) }
         bonkT = -1
         axes.forEach((a, i) => { a.visible = i === gearNow.axe })
         helmets.forEach((h, i) => { if (h) { h.visible = i === gearNow.helmet; h.position.y = h.userData.y; h.rotation.x = h.userData.rx } })

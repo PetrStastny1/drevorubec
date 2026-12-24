@@ -473,7 +473,8 @@ function frame(now: number): void {
       if (e === 'coin') sound.coin()
       if (e === 'chopcoin') { sound.coin(); popCoins(run.lastChop) }
       if (e === 'bonk') sound.clang()
-      if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bearwake') sound.land()
+      if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bear') sound.land()
+      if (e === 'mauled') sound.clang()
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }
