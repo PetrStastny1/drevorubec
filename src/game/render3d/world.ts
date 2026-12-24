@@ -1,17 +1,19 @@
 // The treetop walkway, drawn with three.js. Reads the run, never changes it. Logic x is mirrored (three.js looks down +z with +x to the left).
 import {
-  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
-  Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
+  ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
+  Group, HemisphereLight, MathUtils, PMREMGenerator, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
 import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, HIVE_HIT, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
-import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
+import { barkTexture, birchTexture, boardTexture, crackTexture, glowTexture, mistTexture, ringsTexture, shaftTexture, signTexture } from './textures.ts'
 import type { Man } from './hero.ts'
 import { loadLumberjack } from './lumberjack.ts'
 import { loadKit, type KitName, type Piece } from './kit.ts'
+import { Post } from './post.ts'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { t } from '../../i18n/index.ts'
 import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes.ts'
 
@@ -25,6 +27,7 @@ const AXE_STEEL = new MeshLambertMaterial({ color: '#a7b0ba' }), AXE_WOOD = new 
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
 const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
+const NOSHAFTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noshafts')
 const UP = new Vector3(0, 1, 0)
 /** Spill: the free lane and the blocked lane next to it, whose top log rolls over. */
 const spillLanes = (lanes: number) => {
@@ -135,6 +138,12 @@ export class World {
   private makeMan!: () => Man
   private kit!: Record<KitName, Piece>
   private quality = 1
+  /** The glow and the colour grade (null on slow phones: straight to the screen). */
+  private post: Post | null = null
+  private sunDisc!: Mesh
+  private shafts: Mesh[] = []
+  private shaftPower = 0
+  private plain = false
   private mats!: Record<string, Material>
   private tex!: Record<string, Texture>
   private chips: Chip[] = []
@@ -160,6 +169,14 @@ export class World {
     this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = PCFShadowMap
+    // soft light from all round (a neutral studio), so metal, wood and fur get highlights and the shade is never flat
+    const pmrem = new PMREMGenerator(this.renderer)
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.scene.environmentIntensity = 0.2
+    pmrem.dispose()
+    this.post = new Post(this.renderer, this.scene, this.camera)
+    // ?nopost: the plain picture, for comparing
+    if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopost')) { this.post = null; this.scene.environment = null; this.plain = true }
   }
 
   async load(): Promise<void> {
@@ -250,6 +267,18 @@ export class World {
     )
     sky.renderOrder = -1
     s.add(sky, this.hemi)
+    // the sun itself, a soft disc in the sky the glow picks up, and shafts of its light slanting down between the
+    // trees beside the walkway (both follow him along)
+    this.sunDisc = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, fog: false, blending: AdditiveBlending }))
+    this.sunDisc.renderOrder = -1
+    s.add(this.sunDisc)
+    const shaft = shaftTexture()
+    for (let k = 0; k < 6; k++) {
+      const m = new Mesh(new PlaneGeometry(3.5, 26), new MeshBasicMaterial({ map: shaft, transparent: true, opacity: 0.1, depthWrite: false, fog: false, blending: AdditiveBlending, side: DoubleSide }))
+      m.userData.k = k
+      this.shafts.push(m)
+      s.add(m)
+    }
     s.add(new AmbientLight('#ffffff', 0.25))
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(1024, 1024)
@@ -286,6 +315,15 @@ export class World {
     this.hemi.color.set(th.skyLight); this.hemi.groundColor.set(th.groundLight)
     this.sun.color.set(th.sun); this.sun.intensity = th.sunPower
     this.sun.userData.dir = new Vector3(th.sunSide * 10, 4 + th.sunHigh * 14, -6)
+    // the grade follows the light: golden when the sun is low, cool and darker at the edges at night
+    const night = MathUtils.clamp((1.8 - th.sunPower) / 0.7, 0, 1)
+    const warm = MathUtils.clamp((0.8 - th.sunHigh) / 0.5, 0, 1) * (1 - night)
+    this.post?.look(0.35 + warm * 0.65, night, 0.4 + warm * 0.15 + night * 0.25)
+    this.scene.environmentIntensity = 0.2 * (1 - night * 0.6)
+    ;(this.sunDisc.material as MeshBasicMaterial).color.set(th.sun).multiplyScalar(night > 0.5 ? 0.35 : 0.7)
+    for (const m of this.shafts) (m.material as MeshBasicMaterial).color.set(th.sun)
+    // shafts only where there is a forest for the light to fall through, strongest with the sun low
+    this.shaftPower = this.plain || NOSHAFTS ? 0 : (1 - night) * (0.5 + warm * 0.5) * (th.crown === 'rock' ? 0.4 : 1)
     for (const m of this.mist) {
       const mat = m.material as MeshBasicMaterial
       mat.color.set(th.mist)
@@ -474,6 +512,7 @@ export class World {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))
     this.renderer.shadowMap.enabled = false
     this.sun.castShadow = false
+    this.post = null
     // half the forest on slow phones: rebuild it sparser from the next level on
     this.quality = 0.6
     this.themeKey = ''
@@ -1166,6 +1205,7 @@ export class World {
 
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false)
+    this.post?.setSize(w, h, this.renderer.getPixelRatio())
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }
@@ -1681,7 +1721,23 @@ export class World {
     const sd = (this.sun.userData.dir as Vector3 | undefined) ?? new Vector3(-8, 14, -6)
     this.sun.position.set(sd.x, sd.y, run.pz + sd.z + 2)
 
-    this.renderer.render(this.scene, this.camera)
+    // the sun disc far out along the light's direction; the shafts beside the walkway ahead of him
+    const sdir = (this.sun.userData.dir as Vector3 | undefined) ?? new Vector3(-8, 14, -6)
+    const toSun = new Vector3(sdir.x, sdir.y, -Math.abs(sdir.z) * 4 - 60).normalize()
+    this.sunDisc.position.copy(this.camera.position).addScaledVector(toSun, 380)
+    this.sunDisc.lookAt(this.camera.position)
+    this.sunDisc.scale.setScalar(this.plain ? 0.001 : 34)
+    for (const m of this.shafts) {
+      const k = m.userData.k as number
+      const side = k % 2 ? 1 : -1
+      // fixed in the forest as he runs past; one that falls behind comes back far ahead
+      const z = run.pz + 6 + ((((k * 11 - run.pz) % 66) + 66) % 66)
+      m.position.set(side * (HALF + 3 + (k % 3) * 2.5), 6, z)
+      m.rotation.set(0, side * 0.4, -Math.sign(sdir.x || 1) * 0.45)
+      ;(m.material as MeshBasicMaterial).opacity = this.shaftPower * (0.07 + 0.03 * Math.sin(this.time * 0.7 + k * 1.7))
+    }
+    if (this.post) this.post.render()
+    else this.renderer.render(this.scene, this.camera)
   }
 }
 

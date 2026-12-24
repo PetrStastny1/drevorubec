@@ -161,3 +161,31 @@ export function signTexture(text: string): Texture {
   t.wrapS = t.wrapT = 1001
   return t
 }
+
+/** A soft round glow (white centre fading out), for the sun in the sky. */
+export function glowTexture(): Texture {
+  const [c, g] = canvas(128, 128)
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  gr.addColorStop(0, 'rgba(255,255,255,1)')
+  gr.addColorStop(0.18, 'rgba(255,255,255,0.85)')
+  gr.addColorStop(0.45, 'rgba(255,255,255,0.22)')
+  gr.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = gr
+  g.fillRect(0, 0, 128, 128)
+  return done(c, false)
+}
+
+/** A shaft of light: bright along its middle, fading to the sides and towards its foot. */
+export function shaftTexture(): Texture {
+  const [c, g] = canvas(64, 256)
+  for (let y = 0; y < 256; y++) {
+    const gr = g.createLinearGradient(0, 0, 64, 0)
+    const a = Math.pow(1 - y / 256, 1.4)
+    gr.addColorStop(0, 'rgba(255,255,255,0)')
+    gr.addColorStop(0.5, `rgba(255,255,255,${a.toFixed(3)})`)
+    gr.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = gr
+    g.fillRect(0, y, 64, 1)
+  }
+  return done(c, false)
+}
