@@ -262,6 +262,8 @@ export class World {
   private env = new Group()
   private drift: Drift = 'leaves'
   private themeKey = ''
+  /** How far the forest and its floor run (the level's length; set by build). */
+  private envLen = 260
   private theme: Theme = themeFor(0)
   private wasMenu = false
   private heldFor = 0
@@ -366,7 +368,7 @@ export class World {
     ;(this.mats.rope as MeshStandardMaterial).color.set(th.rope)
     ;(this.mats.post as MeshStandardMaterial).color.set(th.post)
     ;(this.mats.lantern as MeshStandardMaterial).emissiveIntensity = th.lanterns
-    const key = `${th.key}:${seed}`
+    const key = `${th.key}:${seed}:${this.envLen}`
     if (key === this.themeKey) return
     this.themeKey = key
 
@@ -378,7 +380,9 @@ export class World {
     this.leaves = []
     const r = rng(seed)
     const crown = crownGeometry(th.crown)
-    const N = Math.round(260 * th.density)
+    // the far forest and the hills run past the finish too (longer for the long endless legs)
+    const span = this.envLen + 140
+    const N = Math.round(260 * th.density * Math.max(1, span / 400))
     const crowns = new InstancedMesh(crown, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), N)
     const trunks = new InstancedMesh(new CylinderGeometry(0.1, 0.16, 1, 6).translate(0, 0.5, 0), new MeshLambertMaterial({ color: th.trunk }), N)
     const m = new Matrix4(), q = new Quaternion(), col = new Color()
@@ -388,7 +392,7 @@ export class World {
       // the procedural crowns are only the far forest now; the Meshy trees stand near the path
       const far = true
       const x = side * (34 + r() * 60)
-      const z = -40 + r() * 360
+      const z = -40 + r() * span
       const ax = Math.abs(x)
       const top = far ? 6 + r() * 28 : ax < 11 ? -6 + r() * 5 : ax < 18 ? -3 + r() * 12 : 2 + r() * 20
       const base = -42
@@ -408,10 +412,11 @@ export class World {
 
     // rolling hills far out at both sides, so the land below has shape, not one flat floor
     const hillGeo = new IcosahedronGeometry(1, 1)
-    const hills = new InstancedMesh(hillGeo, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), 40)
-    for (let i = 0; i < 40; i++) {
+    const NH = Math.max(40, Math.round(40 * (span + 20) / 520))
+    const hills = new InstancedMesh(hillGeo, new MeshLambertMaterial({ color: '#ffffff', flatShading: true }), NH)
+    for (let i = 0; i < NH; i++) {
       const side = i % 2 ? 1 : -1
-      const z = -60 + (i / 40) * 520 + r() * 20
+      const z = -60 + (i / NH) * (span + 20) + r() * 20
       const rad = 22 + r() * 30
       m.compose(new Vector3(side * (60 + r() * 70), -34 + r() * 10, z), q.setFromAxisAngle(UP, r() * 6), new Vector3(rad * 1.4, rad * (0.55 + r() * 0.5), rad))
       hills.setMatrixAt(i, m)
@@ -469,7 +474,9 @@ export class World {
     const soil: Record<Crown, string> = { pine: '#7c9a48', round: '#c08a46', snowpine: '#eef3f7', blossom: '#93b862', rock: '#a3876a', willow: '#6e7c42' }
     const ground = new Color(mixColor(soil[th.crown], th.floor, 0.18))
     for (const side of [-1, 1]) {
-      const geo = new PlaneGeometry(150, 470, 30, 94)
+      // long enough for the level and the view past its finish
+      const len = this.envLen + 160
+      const geo = new PlaneGeometry(150, len, 30, Math.ceil(len / 5))
       geo.rotateX(-Math.PI / 2)
       const pos = geo.attributes.position!
       const cols: number[] = []
@@ -486,7 +493,7 @@ export class World {
       geo.computeVertexNormals()
       const m = new Mesh(geo, new MeshLambertMaterial({ vertexColors: true, flatShading: true }))
       // x of the plane's inner edge sits just outside the deck
-      m.position.set(side * (HALF + 0.35 + 75), groundY, 150)
+      m.position.set(side * (HALF + 0.35 + 75), groundY, -40 + len / 2)
       m.receiveShadow = true
       this.env.add(m)
     }
@@ -495,7 +502,8 @@ export class World {
       blossom: ['tree_blossom', 'tree_blossom', 'tree_green'], rock: ['pine', 'tree_orange'], willow: ['tree_green', 'tree_yellow'],
     }
     const plants: KitName[] = winter ? ['boulder', 'stump', 'pine_snow'] : rocky ? ['boulder', 'boulder', 'bush'] : ['mushrooms', 'fern', 'bush', 'stump', 'boulder', 'fern', 'bush']
-    const CH = 40, z0 = -40, z1 = 380
+    // the forest runs well past the finish, so the last stretch has its background too
+    const CH = 40, z0 = -40, z1 = this.envLen + 120
     const lists = new Map<string, { kind: KitName; mats: Matrix4[] }>()
     const add = (kind: KitName, x: number, y: number, z: number, h: number) => {
       const key = `${kind}:${Math.floor((z - z0) / CH)}`
@@ -562,6 +570,7 @@ export class World {
   build(run: Run): void {
     this.wasMenu = false
     const index = run.level.look ?? Math.max(0, levels().indexOf(run.level))
+    this.envLen = Math.max(260, run.level.finish)
     this.applyTheme(themeFor(index), 7 + index * 131)
     this.scene.remove(this.level)
     this.level.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })
