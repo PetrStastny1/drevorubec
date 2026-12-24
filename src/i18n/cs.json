@@ -76,7 +76,7 @@
   "keys.jump": "Šipka nahoru / mezerník: skoč",
   "keys.dodge": "Šipky doleva / doprava: uhni",
   "keys.slide": "Šipka dolů: podklouzni",
-  "hintkey.chop": "Stiskni J a sekni kmen",
+  "hintkey.chop": "Klikni nebo stiskni J a sekni kmen",
   "hintkey.jump": "Šipka nahoru: skoč",
   "hintkey.dodge": "Šipka do strany: uhni",
   "hintkey.slide": "Šipka dolů: podklouzni",
@@ -187,5 +187,7 @@
   "tipkey.seesaw": "Na konec houpačky nešlapej: přeskoč ho šipkou nahoru, nebo uhni do jiného pruhu.",
   "die.rolltree": "Strom se skutálel přímo na tebe",
   "tip.rolltree": "Holý strom po pádu nezůstane ležet, valí se k tobě: přeskoč ho.",
-  "tipkey.rolltree": "Holý strom po pádu nezůstane ležet, valí se k tobě: přeskoč ho šipkou nahoru."
+  "tipkey.rolltree": "Holý strom po pádu nezůstane ležet, valí se k tobě: přeskoč ho šipkou nahoru.",
+  "skip": "Ťukni a přeskoč",
+  "skipkey": "Klikni nebo stiskni Enter a přeskoč"
 }

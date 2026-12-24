@@ -10,6 +10,7 @@ import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
 import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, HIVE_HIT, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, glowTexture, mistTexture, ringsTexture, shaftTexture, signTexture } from './textures.ts'
 import type { Man } from './hero.ts'
+import { debugParams } from '../../debug.ts'
 import { loadLumberjack } from './lumberjack.ts'
 import { loadKit, type KitName, type Piece } from './kit.ts'
 import { Post } from './post.ts'
@@ -29,11 +30,11 @@ const BEAVER_H = 0.75, BEAVER_YAW = -Math.PI / 2
 const AXE_STEEL = new MeshLambertMaterial({ color: '#a7b0ba' }), AXE_WOOD = new MeshLambertMaterial({ color: '#8a5a2b' })
 
 const X = (x: number) => -x
-const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
-const CLOSE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('close')
+const SIDE = debugParams.has('side')
+const CLOSE = debugParams.has('close')
 /** Capture only (?cover): a low camera in front of him and to one side, for the store picture. */
-const COVER = typeof location !== 'undefined' && new URLSearchParams(location.search).has('cover')
-const NOSHAFTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noshafts')
+const COVER = debugParams.has('cover')
+const NOSHAFTS = debugParams.has('noshafts')
 const UP = new Vector3(0, 1, 0)
 /** Spill: the free lane and the blocked lane next to it, whose top log rolls over. */
 const spillLanes = (lanes: number) => {
@@ -209,7 +210,7 @@ export class World {
     pmrem.dispose()
     this.post = new Post(this.renderer, this.scene, this.camera)
     // ?nopost: the plain picture, for comparing
-    if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopost')) { this.post = null; this.scene.environment = null; this.plain = true }
+    if (debugParams.has('nopost')) { this.post = null; this.scene.environment = null; this.plain = true }
   }
 
   async load(): Promise<void> {
@@ -1724,11 +1725,12 @@ export class World {
     // camera
     const portrait = this.camera.aspect < 1
     this.punch = Math.max(0, this.punch - dt * 7)
-    this.camera.fov = (portrait ? 66 : 55) - this.punch * 3.5
-    const back = portrait ? 5.6 : 5.4, up = portrait ? 3.6 : 3.4
+    this.camera.fov = (portrait ? 64 : 55) - this.punch * 3.5
+    // on a tall phone screen: a little closer and lower, looking flatter, so he stands near the bottom and the path ahead is bigger
+    const back = portrait ? 5.2 : 5.4, up = portrait ? 3.3 : 3.4, lookY = portrait ? 1.5 : 1
     const py = Math.max(run.py, -6)
     let target = new Vector3(X(run.px) * 0.45, Math.max(0, py) * 0.4 + up, run.pz - back)
-    let look = new Vector3(X(run.px) * 0.5, 1 + Math.max(0, py) * 0.3, run.pz + 7)
+    let look = new Vector3(X(run.px) * 0.5, lookY + Math.max(0, py) * 0.3, run.pz + 7)
     if (replay) {
       // the replay: a low, close angle from the side the trap comes at him, drifting in as the moment comes
       this.replayT += dt

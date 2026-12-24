@@ -76,7 +76,7 @@
   "keys.jump": "Up arrow / Space: jump",
   "keys.dodge": "Left / right arrows: dodge",
   "keys.slide": "Down arrow: slide",
-  "hintkey.chop": "Press J to chop the log",
+  "hintkey.chop": "Click or press J to chop the log",
   "hintkey.jump": "Up arrow: jump",
   "hintkey.dodge": "Arrow sideways: dodge",
   "hintkey.slide": "Down arrow: slide",
@@ -187,5 +187,7 @@
   "tipkey.seesaw": "Don't step on the seesaw's end: jump it with the up arrow or keep to another lane.",
   "die.rolltree": "The tree rolled right over you",
   "tip.rolltree": "A bare tree doesn't stay where it falls, it rolls at you: jump it.",
-  "tipkey.rolltree": "A bare tree doesn't stay where it falls, it rolls at you: jump it with the up arrow."
+  "tipkey.rolltree": "A bare tree doesn't stay where it falls, it rolls at you: jump it with the up arrow.",
+  "skip": "Tap to skip",
+  "skipkey": "Click or press Enter to skip"
 }

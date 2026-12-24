@@ -147,3 +147,13 @@ body::after { bottom: 0; transform: translateY(100%); }
 body.cine::before, body.cine::after { transform: translateY(0); }
 body.cine #hud { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { body::before, body::after { transition: none; } }
+/* 'Tap to skip' on the lower cinema bar while the death replay plays */
+.skip { position: fixed; left: 0; right: 0; bottom: 3.5vh; z-index: 6; text-align: center; color: var(--cream); opacity: 0.8; font-size: var(--text-s); font-weight: var(--w-bold); pointer-events: none; }
+/* big desktop screens: the HUD grows with the window instead of staying a small corner */
+@media (min-width: 1500px) and (min-height: 850px) {
+  #hud { padding: 20px 24px; }
+  #hud .info .lv { font-size: var(--text-l); }
+  #hud .info .wd { font-size: var(--text-l); }
+  #hud .bar { width: min(440px, 40vw); height: 14px; }
+  .round { width: 68px; height: 68px; font-size: 32px; }
+}

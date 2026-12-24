@@ -180,7 +180,7 @@ export class Sound {
   clang(): void { this.play('clang', 0.8); this.play('bell', 0.35, 1.2) }
   /** The bear: one of two recorded grizzly growls (a synthesised one until they have loaded). */
   roar(): void {
-    if (this.play(Math.random() < 0.5 ? 'bear0' : 'bear1', 1, 0.95, 0.08)) return
+    if (this.play(Math.random() < 0.5 ? 'bear0' : 'bear1', 0.45, 0.95, 0.08)) return
     const c = this.ctx, m = this.sfx
     if (!c || !m) return
     const t0 = c.currentTime
@@ -204,7 +204,7 @@ export class Sound {
     this.noise(0, 0.6, 400, 0.8, 0.3, 'lowpass')
   }
   /** The bear's paw: a punch, the axe splitting and the helmet ringing. */
-  maul(): void { this.play('bear1', 1, 0.9, 0); this.play('punch', 1); this.play('split', 0.9, 0.8, 0); this.play('clang', 0.8, 0.9) }
+  maul(): void { this.play('bear1', 0.4, 0.9, 0); this.play('punch', 1); this.play('split', 0.9, 0.8, 0); this.play('clang', 0.8, 0.9) }
   fail(): void { this.play('punch', 0.9, 0.85) }
   /** The finish: a bell and a shower of coins. */
   win(): void { this.play('bell', 0.6, 1.0, 0); this.play('coin0', 0.8, 1, 0) }

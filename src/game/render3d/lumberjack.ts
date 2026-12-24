@@ -8,6 +8,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import type { Man } from './hero.ts'
+import { debugParams } from '../../debug.ts'
 
 const HEIGHT = 1.85
 const UPPER = /Spine|Neck|Head|headfront|Shoulder|Arm|Hand/
@@ -15,7 +16,7 @@ const BASE = typeof import.meta !== 'undefined' && import.meta.env ? import.meta
 const url = (name: string) => `${BASE}models/${name}.glb`
 
 // gear placement on the bones, tuned on the design sheet (?gearfit=… overrides while tuning)
-const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
+const q = debugParams
 const fit = (key: string, d: number[]) => (q.get(key)?.split(',').map(Number) ?? d)
 // the handle through the curled fingers, head beyond the thumb
 const AXE = fit('axefit', [-0.08, -0.04, -0.25, 0, 1.57, 0, 0.85, -1.57])

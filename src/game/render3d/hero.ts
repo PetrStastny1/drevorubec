@@ -2,6 +2,7 @@
 // a big red beard and a smile, heavy boots, a red-and-black check shirt, a yellow hat and a broad axe. Every limb is its own group, animated in code
 // (run, four chops, jump, slide, a fall, standing on the menus). Faces +z, feet at y = 0, about 1.9 m to the hat.
 import { Color, OctahedronGeometry, Vector3 as V3, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Object3D, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from 'three'
+import { debugParams } from '../../debug.ts'
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 
 export interface Man {
@@ -52,7 +53,7 @@ function checkMaterial(color: Color): MeshStandardMaterial {
   return m
 }
 
-const tuneQ = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('carry') : null
+const tuneQ = debugParams.get('carry')
 /** The carry pose: shoulder x and z, elbow, axe x, y, z (?carry=… overrides it while tuning). */
 const CARRY = tuneQ ? tuneQ.split(',').map(Number) : [-0.2, -0.2, -2.3, 2.2, 0, 0]
 

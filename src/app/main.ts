@@ -13,6 +13,7 @@ import { loadSave, writeSave } from '../game/storage/save.ts'
 import { setLanguage, t } from '../i18n/index.ts'
 import { icon } from '../ui/icons.ts'
 import { createPlatform } from '../platform/index.ts'
+import { debugParams } from '../debug.ts'
 
 type Screen = 'title' | 'levels' | 'settings' | 'shop' | 'play' | 'pause' | 'dead' | 'won'
 
@@ -25,7 +26,7 @@ const sound = new Sound()
 const save = loadSave()
 const all = levels()
 const params = new URLSearchParams(location.search)
-const testMode = params.has('test')
+const testMode = debugParams.has('test')
 /** ?test&step: the clock only moves when a capture script calls lj.advance(frames), for videos at true speed. */
 const stepped = testMode && params.has('step')
 let fakeNow = 0
@@ -35,8 +36,11 @@ let run: Run
 let levelIdx = Math.min(save.unlocked, LEVEL_COUNT - 1)
 let screen: Screen = 'title'
 let deadFor = 0
-/** Seconds of the slow-motion death shot before the card. */
-const DEATH_SHOT = Number(params.get('cine') ?? 1.7)
+/** Seconds of the slow-motion death shot before the card: the full shot the first time a trap gets him, a short one after. */
+const DEATH_FULL = Number(debugParams.get('cine') ?? 1.2), DEATH_QUICK = 0.6
+let DEATH_SHOT = DEATH_FULL
+/** Traps that have already had their full replay this session. */
+const replayed = new Set<string>()
 /** Two snapshots of the run blended: numbers in between, everything else from the first. */
 function mix(a: unknown, b: unknown, f: number): unknown {
   if (typeof a === 'number') return typeof b === 'number' ? a + (b - a) * f : a
@@ -50,9 +54,9 @@ function mix(a: unknown, b: unknown, f: number): unknown {
 }
 
 /** The last moments of the run, kept to replay in slow motion when he dies (the trap coming at him, then the hit). */
-const REPLAY_SEC = 1.0, REPLAY_SPEED = 0.3
+const REPLAY_SEC = 1.0, REPLAY_SPEED = 0.4
 let history: { snap: Run; dt: number }[] = []
-let replay: { frames: { snap: Run; dt: number }[]; i: number; acc: number; why: string; reacted: boolean } | null = null
+let replay: { frames: { snap: Run; dt: number }[]; i: number; acc: number; why: string; reacted: boolean; speed: number } | null = null
 const snapshot = (r: Run): Run => {
   const { level, ...rest } = r
   const c = structuredClone(rest) as Run
@@ -61,7 +65,7 @@ const snapshot = (r: Run): Run => {
 }
 let acc = 0
 let queued: Act = 'none'
-let bot = params.has('bot')
+let bot = debugParams.has('bot')
 let gamesPlayed = 0
 let shopTab: 'gear' | 'shirts' = 'gear'
 /** Stars of the last win, for its card. */
@@ -72,9 +76,6 @@ const outfitOf = (id: string) => OUTFITS.find((o) => o.id === id) ?? OUTFITS[0]!
 const starRow = (n: number, cls = '') => `<span class="stars ${cls}">${[0, 1, 2].map((k) => `<i class="${k < n ? 'on' : ''}">${icon('star')}</i>`).join('')}</span>`
 /** An ad is on screen (or a level is being started behind one): every input waits. */
 let adRunning = false
-/** When the last break between levels was offered; none closer than AD_GAP_MS. */
-let lastBreakAt = -Infinity
-const AD_GAP_MS = 120_000
 /** Reset asks twice. */
 let resetArmed = false
 /** Doubled coins already taken on this win screen. */
@@ -111,6 +112,7 @@ function render(html: string, cls = 'veil'): void {
 
 function show(next: Screen): void {
   document.body.classList.remove('cine')
+  skipHint(false)
   screen = next
   // the tune follows the screen: the quick one while running (quieter when paused), the calm one in the menus, none on the cards
   sound.music(next === 'play' || next === 'pause' ? 'run' : next === 'dead' || next === 'won' ? 'off' : 'menu', run ? run.level.speed / 7 : 1, next === 'pause' ? 0.35 : 1)
@@ -230,9 +232,9 @@ function show(next: Screen): void {
           <p class="tip">${t(`${keyboard ? 'tipkey' : 'tip'}.${run.dead}`)}</p>
           ${endlessRun ? `<div class="gain">${icon('footprints')} ${endlessDist()} m</div><p>${endlessDist() >= save.endlessBest ? t('endless.record') : t('endless.best', { n: save.endlessBest })}</p>` : ''}
           ${run.coins ? `<div class="gain">${icon('coins', 'gold')} +${run.coins}</div>` : ''}
-          ${!run.revived && save.gear.wind > 0 ? `<button class="btn shopbtn" data-act="wind">${icon('heartPulse')} ${t('wind')}</button>` : platform.adsEnabled && !run.revived ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
           <p>${t(keyboard ? 'keyRetry' : 'tapRetry')}</p>
           <button class="btn go" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
+          ${!run.revived && save.gear.wind > 0 ? `<button class="btn shopbtn" data-act="wind">${icon('heartPulse')} ${t('wind')}</button>` : platform.adsEnabled && !run.revived && (levelIdx > 0 || endlessRun) ? `<button class="btn shopbtn" data-act="revive">${icon('clapperboard')} ${t('revive')}</button>` : ''}
           <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
         </div>`)
       break
@@ -243,11 +245,13 @@ function show(next: Screen): void {
           ${starRow(lastStars, 'big')}
           <p class="tip">${t(`stars.${lastStars}`)}</p>
           <div class="gain">${icon('coins', 'gold')} +${run.coins + (doubled ? bonusCoins() : 0)}</div>
-          ${platform.adsEnabled && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double', { n: bonusCoins() })}</button>` : ''}
-          <button class="btn small shopbtn" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
           ${levelIdx + 1 < LEVEL_COUNT ? `<button class="btn go" data-act="next">${icon('play')} ${t('next')}</button>` : ''}
-          <button class="btn" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
-          <button class="btn small" data-act="menu">${icon('house')} ${t('menu')}</button>
+          ${platform.adsEnabled && !doubled ? `<button class="btn shopbtn" data-act="double">${icon('clapperboard')} ${t('double', { n: bonusCoins() })}</button>` : ''}
+          <div class="row">
+            <button class="btn small" data-act="retry">${icon('rotateCcw')} ${t('retry')}</button>
+            <button class="btn small" data-act="shop">${icon('store')} ${t('shop')} · ${icon('coins')} ${save.coins}</button>
+            <button class="btn small" data-act="menu" aria-label="${t('menu')}">${icon('house')}</button>
+          </div>
         </div>`)
       break
   }
@@ -272,6 +276,17 @@ function popCoins(n: number): void {
   el.innerHTML = `+${n} ${icon('coins')}`
   hud.append(el)
   setTimeout(() => el.remove(), 900)
+}
+
+/** 'Tap to skip' under the cinema bars while the death replay plays. */
+function skipHint(on: boolean): void {
+  document.getElementById('skip')?.remove()
+  if (!on) return
+  const el = document.createElement('div')
+  el.id = 'skip'
+  el.className = 'skip'
+  el.textContent = t(keyboard ? 'skipkey' : 'skip')
+  document.body.append(el)
 }
 
 /** A short banner across the middle of the screen (a new leg of the endless walkway). */
@@ -302,9 +317,8 @@ async function startLevel(i: number, lv?: Level): Promise<void> {
   replay = null
   // the portal decides whether a break really shows an ad (Poki and CrazyGames pace them); none before the first level
   gamesPlayed++
-  // short levels and quick retries: at most one break every 2 minutes of our own, whatever the portal would allow
-  if (platform.adsEnabled && gamesPlayed > 1 && performance.now() - lastBreakAt > AD_GAP_MS) {
-    lastBreakAt = performance.now()
+  // a break at every natural pause; the portal alone decides how often one really shows an ad
+  if (platform.adsEnabled && gamesPlayed > 1) {
     adRunning = true
     platform.gameplayStop()
     try { await platform.midgame(adHooks) } finally { adRunning = false }
@@ -469,6 +483,7 @@ window.addEventListener('keydown', (e) => {
   if (adRunning) return
   if (k === 'Escape' || k === 'p') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); return }
   if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && (k === 'Enter' || k === ' ')) { retry(); return }
+  if (screen === 'dead' && document.body.classList.contains('cine') && (k === 'Enter' || k === ' ')) { replay = null; deadFor = Math.max(deadFor, DEATH_SHOT); return }
   if (screen !== 'play') return
   if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
   else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
@@ -507,10 +522,12 @@ function frame(now: number): void {
   // the bear's paw: a moment of slow motion
   // the bear's strike: the run stands still while its shot plays slowly, then carries on
   const striking = strikeFor > 0 && screen === 'play'
-  const slow = striking ? STRIKE_SPEED : 1
+  // the very first level: while a hint is up, the run eases to half speed so a new player has time to read it and act
+  const easing = !bot && screen === 'play' && levelIdx === 0 && !endlessRun && !!run?.hint && run.hint !== 'hive'
+  const slow = striking ? STRIKE_SPEED : easing ? 0.5 : 1
   if (strikeFor > 0) { strikeFor -= raw; if (strikeFor <= 0 && screen === 'play') document.body.classList.remove('cine') }
   if (screen === 'play') {
-    if (!striking) acc += dt
+    if (!striking) acc += dt * slow
     while (acc >= DT) {
       let act = queued
       queued = 'none'
@@ -569,14 +586,24 @@ function frame(now: number): void {
       // like a fighting game's finishing move: cinema bars, the last second replayed in slow motion from a close angle,
       // then the hit itself in slow motion, before the card
       document.body.classList.add('cine')
-      if (!bot && history.length > 2) { replay = { frames: history, i: 0, acc: 0, why: run.dead, reacted: false }; world.startReplay() }
+      // the first death on a trap gets the whole slow replay (that is how the trap is learnt); later ones a quick look
+      const first = !replayed.has(run.dead)
+      replayed.add(run.dead)
+      DEATH_SHOT = first ? DEATH_FULL : DEATH_QUICK
+      if (!bot && history.length > 2) {
+        let frames = history
+        if (!first) { let total = 0, k = frames.length - 1; for (; k > 0 && total < 0.55; k--) total += frames[k]!.dt; frames = frames.slice(k) }
+        replay = { frames, i: 0, acc: 0, why: run.dead, reacted: false, speed: first ? REPLAY_SPEED : 0.55 }
+        world.startReplay()
+      }
+      skipHint(true)
       history = []
     }
     updateHud()
   } else if (screen === 'dead' && !replay) {
     deadFor += dt
     if (bot && deadFor > 1.2) void startLevel(levelIdx)
-    if (deadFor >= DEATH_SHOT && document.body.classList.contains('cine') && !document.querySelector('.card')) { document.body.classList.remove('cine'); show('dead') }
+    if (deadFor >= DEATH_SHOT && document.body.classList.contains('cine') && !document.querySelector('.card')) { document.body.classList.remove('cine'); skipHint(false); show('dead') }
   }
   const menu = screen === 'title' || screen === 'levels' || screen === 'shop' || (screen === 'settings' && settingsBack === 'title')
   const frozen = screen === 'pause' || (screen === 'settings' && settingsBack === 'pause')
@@ -584,11 +611,11 @@ function frame(now: number): void {
     // show the kept frames at a fraction of their speed; each frame's events (a swing, a jump) only once
     const f = replay.frames[replay.i]!, nx = replay.frames[replay.i + 1]
     // in between two kept frames: blended, so the slow motion glides instead of stepping frame by frame
-    world.render(nx ? (mix(f.snap, nx.snap, Math.min(1, replay.acc / f.dt)) as Run) : f.snap, dt * REPLAY_SPEED, 0, false, replay.why)
+    world.render(nx ? (mix(f.snap, nx.snap, Math.min(1, replay.acc / f.dt)) as Run) : f.snap, dt * replay.speed, 0, false, replay.why)
     f.snap.events = []
     // he sees it coming: arms up as the tree comes down, swatting as the bees arrive
     if (!replay.reacted && (replay.why === 'tree' || replay.why === 'bees' || replay.why === 'hive') && replay.i / replay.frames.length > 0.62) { replay.reacted = true; world.react(replay.why) }
-    replay.acc += dt * REPLAY_SPEED
+    replay.acc += dt * replay.speed
     while (replay && replay.acc >= replay.frames[replay.i]!.dt) {
       replay.acc -= replay.frames[replay.i]!.dt
       replay.i++
