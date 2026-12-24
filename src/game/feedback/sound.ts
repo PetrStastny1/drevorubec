@@ -1,9 +1,10 @@
-// Web Audio: recorded sounds (Kenney's CC0 RPG Audio and Impact Sounds) and two recorded CC0 tunes by RandomMind
+// Web Audio: recorded sounds (Kenney's CC0 RPG Audio and Impact Sounds, rubberduck's CC0 wood sounds, CC0 bear growls
+// from the U.S. Fish & Wildlife Service) and two recorded CC0 tunes by RandomMind
 // (OpenGameArt: "The Old Tower Inn" for the menus, "Minstrel Dance" for the run), loaded after the first tap so the game
-// still opens fast; the bees and the bear are synthesised. Sounds and music each have their own switch; an ad or the
+// still opens fast; the bees are synthesised. Sounds and music each have their own switch; an ad or the
 // portal can silence everything (forced mute). Files in public/audio/ (see THIRD_PARTY_NOTICES.md).
 
-const SAMPLES = ['chop0', 'chop1', 'chop2', 'chop3', 'chop4', 'coin0', 'coin1', 'jump', 'swing', 'land', 'land2', 'thud', 'clang', 'bell', 'punch', 'creak', 'click'] as const
+const SAMPLES = ['chop0', 'chop1', 'chop2', 'chop3', 'chop4', 'coin0', 'coin1', 'jump', 'swing', 'land', 'land2', 'thud', 'clang', 'bell', 'punch', 'creak', 'click', 'split', 'bear0', 'bear1'] as const
 type SampleName = (typeof SAMPLES)[number]
 
 export type MusicMode = 'off' | 'menu' | 'run'
@@ -165,7 +166,9 @@ export class Sound {
     let k = Math.floor(Math.random() * 5)
     if (k === this.lastChop) k = (k + 1) % 5
     this.lastChop = k
-    this.play(`chop${k}` as SampleName, 0.9, 1 + Math.min(4, streak) * 0.04)
+    this.play(`chop${k}` as SampleName, 0.95, 1 + Math.min(4, streak) * 0.04)
+    // the log giving way under the blade
+    this.play('split', 0.28, 1.1, 0.2)
   }
   swing(): void { this.play('swing', 0.5, 1.1) }
   jump(): void { this.play('jump', 0.6, 1.15) }
@@ -175,8 +178,9 @@ export class Sound {
   creak(): void { this.play('creak', 0.9, 0.8, 0.1) }
   thud(): void { this.play('thud', 1, 0.7) }
   clang(): void { this.play('clang', 0.8); this.play('bell', 0.35, 1.2) }
-  /** The bear: a low growl that rises to a roar. */
+  /** The bear: one of two recorded grizzly growls (a synthesised one until they have loaded). */
   roar(): void {
+    if (this.play(Math.random() < 0.5 ? 'bear0' : 'bear1', 1, 0.95, 0.08)) return
     const c = this.ctx, m = this.sfx
     if (!c || !m) return
     const t0 = c.currentTime
@@ -200,7 +204,7 @@ export class Sound {
     this.noise(0, 0.6, 400, 0.8, 0.3, 'lowpass')
   }
   /** The bear's paw: a punch, the axe splitting and the helmet ringing. */
-  maul(): void { this.play('punch', 1); this.play('chop2', 1, 0.7); this.play('clang', 0.8, 0.9) }
+  maul(): void { this.play('bear1', 1, 0.9, 0); this.play('punch', 1); this.play('split', 0.9, 0.8, 0); this.play('clang', 0.8, 0.9) }
   fail(): void { this.play('punch', 0.9, 0.85) }
   /** The finish: a bell and a shower of coins. */
   win(): void { this.play('bell', 0.6, 1.0, 0); this.play('coin0', 0.8, 1, 0) }
