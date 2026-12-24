@@ -487,11 +487,11 @@ window.addEventListener('keydown', (e) => {
   if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && (k === 'Enter' || k === ' ')) { retry(); return }
   if (screen === 'dead' && document.body.classList.contains('cine') && (k === 'Enter' || k === ' ')) { replay = null; deadFor = Math.max(deadFor, DEATH_SHOT); return }
   if (screen !== 'play') return
-  if (k === 'ArrowUp' || k === 'w' || k === ' ') queued = 'jump'
-  else if (k === 'ArrowLeft' || k === 'a') queued = 'left'
-  else if (k === 'ArrowRight' || k === 'd') queued = 'right'
-  else if (k === 'ArrowDown' || k === 's') queued = 'slide'
-  else if (k === 'j' || k === 'Enter') queued = 'chop'
+  if (k === 'ArrowUp' || k === 'w' || k === 'W' || k === ' ') queued = 'jump'
+  else if (k === 'ArrowLeft' || k === 'a' || k === 'A') queued = 'left'
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') queued = 'right'
+  else if (k === 'ArrowDown' || k === 's' || k === 'S') queued = 'slide'
+  else if (k === 'j' || k === 'J' || k === 'Enter') queued = 'chop'
 })
 window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })
 document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') show('pause') })

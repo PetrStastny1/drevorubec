@@ -461,7 +461,8 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         const a = deaths[k]!
         a.reset(); a.timeScale = k === 'trip' ? 2.3 : k === 'stun' ? 1.3 : k === 'cover' ? 0.15 : k === 'knock' ? 1.1 : 1.2
         if (k === 'cover') a.time = 1.25
-        only([a], 0.1)
+        // blended in over a moment, not snapped: in the slow replay a snap reads as a jump in his pose
+        only([a], 0.22)
       },
       bite() { biteT = 0.06 },
       idle() { swingLeft = 0; sliding = slideOn = false; idling = true; idleA.reset(); only([idleA], 0.25) },

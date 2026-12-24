@@ -156,3 +156,15 @@ body.cine #hud { opacity: 0; }
   #hud .bar { width: min(440px, 40vw); height: 14px; }
   .round { width: 68px; height: 68px; font-size: 32px; }
 }
+/* low screens (a phone on its side, a small 640x360 window): the cards shrink to fit, and scroll if they still cannot */
+.card { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+.card .row .btn { white-space: nowrap; }
+@media (max-height: 560px) {
+  .card { padding: 12px 18px; gap: 8px; border-radius: 18px; }
+  .card h2 { font-size: var(--text-l); }
+  .card p { font-size: var(--text-s); }
+  .card .btn.go { padding: 10px; font-size: var(--text-l); }
+  .card .btn { padding: 8px 14px; }
+  .card .btn.small { padding: 6px 12px; font-size: var(--text-s); }
+  .card .stars.big .icon { width: 28px; height: 28px; }
+}
