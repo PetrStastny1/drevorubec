@@ -251,7 +251,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     // in RunFast (measured with ?feet on the sheet); a little under that reads as running, much under as gliding
     const stride = (v: number) => (STRIDE * v) / (fast ? 3.83 : 2.69)
     const legs = () => (fast ? [fastLower, fastUpper] : [runLower, runUpper])
-    const startRun = (fade: number) => { idling = false; fast = speedNow > 6; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
+    const startRun = (fade: number) => { idling = false; fast = speedNow > 4.5; only(legs(), fade); for (const a of legs()) a.timeScale = stride(speedNow) }
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false

@@ -499,7 +499,7 @@ function hazards(run: Run): void {
           const cur = s.warp ?? 0
           s.warp = cur + Math.max(-0.6 * DT, Math.min(0.6 * DT, s.warpTo - cur))
         }
-        if (Math.abs(run.pz - o.z) < 0.45) {
+        if (Math.abs(run.pz - o.z) < 0.38) {
           const p = swingPos(s, run.t)
           if (Math.abs(run.px - p.x) < 0.95 && run.py < p.y + 0.32 && run.py + bodyHeight(run) > p.y - 0.32) { hit(run, 'swing', s); if (run.dead) return }
         }

@@ -13,8 +13,8 @@ export function botAct(run: Run): Act {
     // a gap now drops you if you run onto it, at any speed: jump a little before the edge, as a player would
     if (o.kind === 'gap' && dz > -0.1 && dz < Math.max(1.0, Math.min(0.3 * run.level.speed, 0.62 * run.level.speed - o.len + 0.3)) && run.py <= 0.001) return 'jump'
     // the spilled log: jump so the top of the arc passes over it, a touch early for a player's lag
-    if (o.kind === 'spill' && s.triggered && dz > 0.3 * run.level.speed && dz < 0.42 * run.level.speed + 0.1 && run.py <= 0.001) return 'jump'
-    if ((o.kind === 'branch' || o.kind === 'drop') && !s.done && dz > 0 && dz < run.level.speed * 0.28 && run.t > run.slideUntil - 0.2) return 'slide'
+    if (o.kind === 'spill' && s.triggered && dz > 0.8 + 0.1 * run.level.speed && dz < 0.55 * run.level.speed - 0.75 && run.py <= 0.001) return 'jump'
+    if ((o.kind === 'branch' || o.kind === 'drop') && !s.done && dz > 0 && dz < run.level.speed * 0.42 && run.t > run.slideUntil - 0.2) return 'slide'
     // the rolling barrel coming down your lane: jump so it rolls under you
     if (o.kind === 'barrel' && s.triggered && !s.done && s.hopped && Math.abs(s.toX! - run.px) < 1.2 && run.py <= 0.001) {
       const rel = s.bz! - run.pz, close = run.level.speed + BARREL_V
@@ -53,12 +53,18 @@ export function botAct(run: Run): Act {
   const sw = run.obs.find((s) => s.ob.kind === 'swing' && !s.done && s.ob.z - run.pz > 0.6 && s.ob.z - run.pz < 6)
   if (sw && (bad & laneBit(run.lane)) && run.py <= 0.001) {
     // try the jump on a copy of the run: exact, whatever the jump physics are
-    const sim = { ...structuredClone({ ...run, level: null }), level: run.level } as Run
     const steps = Math.ceil(((sw.ob.z - run.pz + 0.8) / run.level.speed) * 60) + 2
-    step(sim, 'jump')
-    for (let i = 0; i < steps && !sim.dead; i++) step(sim, 'none')
-    const clear = sim.dead !== 'swing'
-    if (clear) return 'jump'
+    // a jump made after `wait` frames clears the log?
+    const clears = (wait: number) => {
+      const sim = { ...structuredClone({ ...run, level: null }), level: run.level } as Run
+      for (let i = 0; i < wait && !sim.dead; i++) step(sim, 'none')
+      if (sim.py > 0.001) return false
+      step(sim, 'jump')
+      for (let i = 0; i < steps && !sim.dead; i++) step(sim, 'none')
+      return sim.dead !== 'swing'
+    }
+    // a player is a little late: jump when a jump now and one a moment later both clear, or now if it is the last chance
+    if (clears(0)) return 'jump'
   }
   // in the air over a swinging log: stay put, the jump was planned for this lane
   if (run.py > 0.001 && run.obs.some((s) => s.ob.kind === 'swing' && !s.done && Math.abs(s.ob.z - run.pz) < 1.5)) return 'none'
