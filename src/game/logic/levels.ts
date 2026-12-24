@@ -58,9 +58,9 @@ const barrel = (z: number, lane: number) => ob('barrel', z, { lanes: lane })
 /** The rolling barrel: how fast it rolls (m/s) and how many seconds of your run ahead it sets off. */
 export const BARREL_V = 3.2
 export const BARREL_LEAD = 2.2
-export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16, barrel: 50, bear: 999, beaver: 999, seesaw: 999, rolltree: 999 }
+export const FIRST: Partial<Record<Kind, number>> = { branch: 8, swing: 12, drop: 16, barrel: 50, bear: 55, beaver: 62, seesaw: 70, rolltree: 86 }
 /** From this level some rotten planks are disguised as sound ones (only three little white mushrooms give them away). */
-export const SHROOMS_FROM = 999
+export const SHROOMS_FROM = 78
 /** How long the beaver's hole is, and the seesaw's seconds between stepping on it and the log landing on you. */
 export const BEAVER_LEN = 2.4
 export const SEESAW_FLIGHT = 0.55

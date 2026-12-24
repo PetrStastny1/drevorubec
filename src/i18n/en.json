@@ -168,5 +168,17 @@
   "item.shirt.navy": "Navy",
   "die.barrel": "A barrel rolled you over",
   "tip.barrel": "The barrel rolls at you and swerves into your lane: jump it.",
-  "tipkey.barrel": "The barrel rolls at you and swerves into your lane: jump it with the up arrow."
+  "tipkey.barrel": "The barrel rolls at you and swerves into your lane: jump it with the up arrow.",
+  "die.bear": "That was no log, that was a bear",
+  "tip.bear": "A bear has ears and a snout and breathes out puffs: don't chop, jump it.",
+  "tipkey.bear": "A bear has ears and a snout and breathes out puffs: don't chop, jump it with the up arrow.",
+  "die.beaver": "A beaver gnawed through the walkway",
+  "tip.beaver": "Where a beaver gnaws by the railing, the planks give way: change lanes.",
+  "tipkey.beaver": "Where a beaver gnaws by the railing, the planks give way: change lanes with the arrows.",
+  "die.seesaw": "The seesaw's log landed on your head",
+  "tip.seesaw": "Don't step on the seesaw's end: jump it or keep to another lane.",
+  "tipkey.seesaw": "Don't step on the seesaw's end: jump it with the up arrow or keep to another lane.",
+  "die.rolltree": "The tree rolled right over you",
+  "tip.rolltree": "A bare tree doesn't stay where it falls, it rolls at you: jump it.",
+  "tipkey.rolltree": "A bare tree doesn't stay where it falls, it rolls at you: jump it with the up arrow."
 }

@@ -168,5 +168,17 @@
   "item.shirt.navy": "Námořnická",
   "die.barrel": "Přejel tě sud",
   "tip.barrel": "Sud se rozjede proti tobě a uhne do tvého pruhu: přeskoč ho.",
-  "tipkey.barrel": "Sud se rozjede proti tobě a uhne do tvého pruhu: přeskoč ho šipkou nahoru."
+  "tipkey.barrel": "Sud se rozjede proti tobě a uhne do tvého pruhu: přeskoč ho šipkou nahoru.",
+  "die.bear": "To nebyl kmen, ale medvěd",
+  "tip.bear": "Medvěd má uši a čumák a z nosu mu jde pára: nesekej, přeskoč ho.",
+  "tipkey.bear": "Medvěd má uši a čumák a z nosu mu jde pára: nesekej, přeskoč ho šipkou nahoru.",
+  "die.beaver": "Bobr ti prohlodal lávku",
+  "tip.beaver": "Kde u zábradlí hlodá bobr, tam se prkna propadnou: uhni do jiného pruhu.",
+  "tipkey.beaver": "Kde u zábradlí hlodá bobr, tam se prkna propadnou: uhni šipkou do jiného pruhu.",
+  "die.seesaw": "Poleno z houpačky ti spadlo na hlavu",
+  "tip.seesaw": "Na konec houpačky nešlapej: přeskoč ho, nebo uhni do jiného pruhu.",
+  "tipkey.seesaw": "Na konec houpačky nešlapej: přeskoč ho šipkou nahoru, nebo uhni do jiného pruhu.",
+  "die.rolltree": "Strom se skutálel přímo na tebe",
+  "tip.rolltree": "Holý strom po pádu nezůstane ležet, valí se k tobě: přeskoč ho.",
+  "tipkey.rolltree": "Holý strom po pádu nezůstane ležet, valí se k tobě: přeskoč ho šipkou nahoru."
 }

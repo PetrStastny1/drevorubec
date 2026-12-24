@@ -538,7 +538,7 @@ function hazards(run: Run): void {
         if (!s.done && Math.abs(run.pz - o.z) < 0.6 && Math.abs(run.px - baitX(o)) < 0.9) stung(run, s)
         break
       case 'hive':
-        if (!s.done && o.z - run.pz < 1.6) run.stopAtZ = o.z - 1.6
+        if (!s.done && o.z - run.pz < 1.6 && o.z - run.pz > -1) run.stopAtZ = o.z - 1.6
         break
     }
   }

@@ -3,10 +3,10 @@ import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CircleGeometry, Color, IcosahedronGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Fog,
   Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PCFShadowMap,
   PerspectiveCamera, PlaneGeometry, BufferGeometry, Float32BufferAttribute, Quaternion, Scene, ShaderMaterial,
-  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, Shape as Outline, type Material, type Texture,
+  SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, ExtrudeGeometry, CapsuleGeometry, LatheGeometry, Vector2, Shape as Outline, type Material, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { levels, rng } from '../logic/levels.ts'
+import { levels, rng, ROLLTREE_FALL, SEESAW_FLIGHT } from '../logic/levels.ts'
 import { baitX, bodyHeight, jumpV, BRANCH_LOW, BRANCH_HIGH, dropUnder, HALF, hivePhase, LANE_W, laneBit, LOW, SPILL_ROLL, SWING_PIVOT, SWING_ROPE, swingPos, TREE_CRUSH, TREE_LEN, treeFall, type ObState, type Run } from '../logic/run.ts'
 import { barkTexture, birchTexture, boardTexture, crackTexture, mistTexture, ringsTexture, signTexture } from './textures.ts'
 import type { Man } from './hero.ts'
@@ -171,6 +171,13 @@ export class World {
       iron: new MeshStandardMaterial({ color: '#5d6a7a', roughness: 0.3, metalness: 0.85, emissive: '#1a2533' }),
       ironBand: new MeshStandardMaterial({ color: '#2c333d', roughness: 0.4, metalness: 0.9 }),
       pileBark: new MeshStandardMaterial({ map: this.tex.bark, color: '#c89a72', roughness: 0.95 }),
+      fur: new MeshStandardMaterial({ color: '#6b4426', roughness: 1 }),
+      furDark: new MeshStandardMaterial({ color: '#3e2716', roughness: 1 }),
+      snout: new MeshStandardMaterial({ color: '#b08a62', roughness: 0.9 }),
+      nose: new MeshStandardMaterial({ color: '#141010', roughness: 0.5 }),
+      breath: new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }),
+      tooth: new MeshStandardMaterial({ color: '#f6efd8', roughness: 0.5 }),
+      shroom: new MeshStandardMaterial({ color: '#f4efe6', roughness: 0.8 }),
       leaf: new MeshLambertMaterial({ color: '#ffffff', flatShading: true }),
       hive: new MeshStandardMaterial({ color: '#e7a92b', roughness: 0.6 }),
       hiveBand: new MeshStandardMaterial({ color: '#9a5a14', roughness: 0.7 }),
@@ -213,6 +220,7 @@ export class World {
   private replayT = 0
   private dizzy: Group | null = null
   private rotMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
+  private sneakMesh: { mesh: InstancedMesh; mats: Matrix4[] } | null = null
   private deathSwarm: { body: InstancedMesh; wings: InstancedMesh } | null = null
   private fill = new DirectionalLight('#fff4e6', 0.6)
   private clothes: [string, string] = ['#c8231b', '#2f4a6b']
@@ -483,7 +491,7 @@ export class World {
     this.chips = []
     const lv = run.level
     const gaps = lv.obs.filter((o) => o.kind === 'gap')
-    const rots = lv.obs.filter((o) => o.kind === 'rot')
+    const rots = lv.obs.filter((o) => o.kind === 'rot' || o.kind === 'beaver')
     const inGap = (z: number) => gaps.some((g) => z > g.z && z < g.z + g.len)
     const zStart = -16, zEnd = lv.finish + 14
     const r = rng(lv.place * 31 + lv.obs.length)
@@ -499,11 +507,13 @@ export class World {
     const deckY = -thick / 2 - 0.02
     const boards: Matrix4[] = [], colors: Color[] = []
     const rotBoards: Matrix4[] = []
+    const sneakBoards: Matrix4[] = [], sneakColors: Color[] = []
     for (let z = zStart; z < zEnd; z += step) {
       const zc = z + step / 2
       if (inGap(zc)) continue
       let rotMask = 0
-      for (const o of rots) if (zc > o.z - depth / 2 && zc < o.z + o.len + depth / 2) rotMask |= o.lanes
+      let sneakMask = 0
+      for (const o of rots) if (zc > o.z - depth / 2 && zc < o.z + o.len + depth / 2) { rotMask |= o.lanes; if (o.kind === 'beaver' || o.phase) sneakMask |= o.lanes }
       const yaw = (r() - 0.5) * (track === 'stone' ? 0.06 : 0.025)
       q.setFromAxisAngle(UP, yaw)
       const tone = col.set(tones[Math.floor(r() * tones.length)]!).multiplyScalar(0.9 + r() * 0.2).clone()
@@ -515,7 +525,8 @@ export class World {
         for (let l = -1; l <= 1; l++) {
           const w = l === 0 ? LANE_W - 0.03 : LANE_W + 0.18
           const mat = new Matrix4().compose(new Vector3(X(l * (LANE_W + 0.1)), deckY, zc), q, new Vector3(w, thick, depth))
-          if (rotMask & laneBit(l)) rotBoards.push(mat)
+          if (sneakMask & laneBit(l)) { sneakBoards.push(mat); sneakColors.push(tone) }
+          else if (rotMask & laneBit(l)) rotBoards.push(mat)
           else { boards.push(mat); colors.push(tone) }
         }
       }
@@ -534,6 +545,14 @@ export class World {
       this.level.add(rm)
       this.rotMesh = { mesh: rm, mats: rotBoards }
     } else this.rotMesh = null
+    if (sneakBoards.length) {
+      // the beaver's lane and the disguised rotten planks: plain boards to look at
+      const sm = new InstancedMesh(boardGeo, track === 'logs' ? this.mats.logDeck : deckMat, sneakBoards.length)
+      sneakBoards.forEach((b, i) => { sm.setMatrixAt(i, b); sm.setColorAt(i, sneakColors[i]!) })
+      sm.receiveShadow = true
+      this.level.add(sm)
+      this.sneakMesh = { mesh: sm, mats: sneakBoards }
+    } else this.sneakMesh = null
 
     // solid spans between gaps, and what holds them up and keeps you on them
     const spans: [number, number][] = []
@@ -937,6 +956,136 @@ export class World {
         root.add(swarm)
         return { root, parts, swarm }
       }
+      case 'rot': {
+        // a disguised rotten plank: sound-looking boards, but three little white mushrooms grow on them
+        if (o.phase) for (const [dx, dz, k] of [[-0.25, 0.4, 1], [0.15, 0.9, 0.8], [0.3, 1.5, 0.9]] as const) {
+          const m = new Group()
+          const stem = new Mesh(new CylinderGeometry(0.035, 0.045, 0.12, 6), this.mats.shroom)
+          stem.position.y = 0.06
+          const cap = new Mesh(new SphereGeometry(0.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.mats.shroom)
+          cap.position.y = 0.11
+          m.add(stem, cap)
+          m.scale.setScalar(k * 2.4)
+          m.position.set(X(baitX(o)) + dx, 0.02, dz)
+          root.add(m)
+        }
+        break
+      }
+      case 'bear': {
+        // a big brown bear asleep across the whole path; from afar much like a log, but smooth, with ears and a snout
+        const bear = new Group()
+        const len = HALF * 2 - 0.3
+        const body = new Mesh(new CapsuleGeometry(0.42, len - 0.8, 6, 14).rotateZ(Math.PI / 2), this.mats.fur)
+        body.position.y = 0.42
+        body.scale.set(1, 0.85, 1.05)
+        body.castShadow = true
+        bear.add(body)
+        const side = o.phase > 0.5 ? 1 : -1
+        const head = new Group()
+        const skull = new Mesh(new SphereGeometry(0.5, 14, 10), this.mats.fur)
+        const snout = new Mesh(new SphereGeometry(0.17, 10, 8), this.mats.snout)
+        snout.position.set(side * 0.1, -0.1, -0.42)
+        snout.scale.setScalar(1.4)
+        const nose = new Mesh(new SphereGeometry(0.06, 8, 6), this.mats.nose)
+        nose.position.set(side * 0.12, -0.02, -0.64)
+        nose.scale.setScalar(1.4)
+        for (const ex of [-0.18, 0.18]) {
+          const ear = new Mesh(new SphereGeometry(0.16, 8, 6), this.mats.furDark)
+          ear.position.set(ex * 1.5, 0.44, 0.02)
+          head.add(ear)
+          // eyes shut: two dark little lines
+          const eye = new Mesh(new BoxGeometry(0.09, 0.015, 0.02), this.mats.nose)
+          eye.position.set(ex * 0.9, 0.12, -0.46)
+          head.add(eye)
+        }
+        head.add(skull, snout, nose)
+        head.position.set(side * (len / 2 - 0.2), 0.62, -0.1)
+        bear.add(head)
+        // a paw tucked in front, and the breath: little white puffs rising from the nose
+        const paw = new Mesh(new CapsuleGeometry(0.13, 0.35, 4, 8).rotateZ(Math.PI / 2), this.mats.fur)
+        paw.position.set(side * (len / 2 - 0.6), 0.16, -0.38)
+        bear.add(paw)
+        const puffs = new Group()
+        for (let k = 0; k < 3; k++) puffs.add(new Mesh(new SphereGeometry(0.11, 8, 6), this.mats.breath))
+        puffs.position.set(side * (len / 2 - 0.1), 0.7, -0.8)
+        bear.add(puffs)
+        root.add(bear)
+        parts.push(bear, head, puffs, paw)
+        break
+      }
+      case 'beaver': {
+        // a beaver at the post beside its lane, gnawing it to an hourglass; chips fly
+        // the side in the picture (logic x is mirrored there)
+        const side = Math.sign(X(baitX(o)))
+        const g = new Group()
+        const post = new Mesh(new LatheGeometry([0.14, 0.14, 0.05, 0.14, 0.15].map((r, k) => new Vector2(r, k * 0.35)), 10), this.mats.post)
+        g.add(post)
+        const beaver = new Group()
+        const body = new Mesh(new CapsuleGeometry(0.16, 0.22, 4, 10), this.mats.fur)
+        body.rotation.z = 0.5
+        const head = new Mesh(new SphereGeometry(0.12, 10, 8), this.mats.fur)
+        head.position.set(-side * 0.14, 0.22, 0)
+        const teeth = new Mesh(new BoxGeometry(0.05, 0.06, 0.02), this.mats.tooth)
+        teeth.position.set(-side * 0.25, 0.18, 0)
+        const tail = new Mesh(new BoxGeometry(0.3, 0.03, 0.16), this.mats.furDark)
+        tail.position.set(side * 0.22, -0.18, 0)
+        beaver.add(body, head, teeth, tail)
+        beaver.position.set(side * 0.35, 0.4, 0)
+        beaver.scale.setScalar(1.9)
+        g.add(beaver)
+        g.position.set(side * (HALF + 0.12), 0, o.len * 0.5)
+        root.add(g)
+        parts.push(g, beaver)
+        break
+      }
+      case 'seesaw': {
+        // a plank on a little trestle at the railing: one end sticks into the lane, the far end outside holds a log
+        const side = Math.sign(X(baitX(o)))
+        const g = new Group()
+        const trestle = new Mesh(new ConeGeometry(0.22, 0.4, 3), this.mats.post)
+        trestle.position.y = 0.2
+        g.add(trestle)
+        const arm = new Group()
+        arm.position.y = 0.42
+        const plank = new Mesh(new BoxGeometry(3.2, 0.08, 0.5), this.mats.board)
+        plank.castShadow = true
+        arm.add(plank)
+        const log = new Mesh(new CylinderGeometry(0.22, 0.22, 0.9, 10).rotateX(Math.PI / 2), this.mats.pileBark)
+        log.position.set(-side * -1.35, 0.26, 0)
+        arm.add(log)
+        arm.rotation.z = side * 0.12
+        g.add(arm)
+        g.position.set(side * (HALF + 0.05), 0, 0)
+        root.add(g)
+        // the log that flies, once it is catapulted (hidden until then)
+        const flyer = new Mesh(new CylinderGeometry(0.22, 0.22, 0.9, 10).rotateX(Math.PI / 2), this.mats.pileBark)
+        flyer.visible = false
+        root.add(flyer)
+        parts.push(arm, log, flyer)
+        break
+      }
+      case 'rolltree': {
+        // a bare round trunk standing beside the path; it falls across it and then rolls at you
+        const side = o.phase > 0.5 ? 1 : -1
+        const pivot = new Group()
+        pivot.position.set(side * (HALF + 0.6), 0, 0)
+        const trunk = new Mesh(new CylinderGeometry(0.4, 0.46, HALF * 2 + 1.4, 12), this.mats.trunk)
+        trunk.position.y = (HALF * 2 + 1.4) / 2
+        trunk.castShadow = true
+        pivot.add(trunk)
+        const crown = new Mesh(new ConeGeometry(1.1, 2.4, 8), this.mats.leafGreen)
+        crown.position.y = HALF * 2 + 2.2
+        pivot.add(crown)
+        root.add(pivot)
+        // the rolling log it becomes, across the path (shown once it is down)
+        const roller = new Mesh(new CylinderGeometry(0.42, 0.42, HALF * 2 + 0.6, 12).rotateZ(Math.PI / 2), this.mats.trunk)
+        roller.position.y = 0.42
+        roller.visible = false
+        roller.castShadow = true
+        root.add(roller)
+        parts.push(pivot, roller)
+        break
+      }
       default:
         break
     }
@@ -955,6 +1104,16 @@ export class World {
     g.add(m)
     g.position.set(X(l * LANE_W), 0, 0)
     return g
+  }
+
+  /** Takes away the boards a test picks, with a puff of splinters for each. */
+  private breakBoards(bm: { mesh: InstancedMesh; mats: Matrix4[] }, pick: (p: Vector3) => boolean, mat: Material): void {
+    const p = new Vector3(), zero = new Matrix4().makeScale(0, 0, 0)
+    bm.mats.forEach((mm, i) => {
+      p.setFromMatrixPosition(mm)
+      if (mm.elements[0] !== 0 && pick(p)) { bm.mesh.setMatrixAt(i, zero); bm.mats[i] = zero; this.burst(p.clone(), 5, mat, 0.6) }
+    })
+    bm.mesh.instanceMatrix.needsUpdate = true
   }
 
   /** A swarm of real little bees (the close-up's bees, drawn bigger) buzzing round the group's origin. */
@@ -1042,15 +1201,17 @@ export class World {
     const t = run.t
     // react to new run events
     for (const e of run.events) {
-      if (e === 'plank' && this.rotMesh) {
+      if (e === 'plank') {
         // the rotten boards under him break away and fall
-        const { mesh, mats } = this.rotMesh
-        const p = new Vector3(), zero = new Matrix4().makeScale(0, 0, 0)
-        mats.forEach((mm, i) => {
-          p.setFromMatrixPosition(mm)
-          if (Math.abs(p.z - run.pz) < 1.9 && Math.abs(p.x - X(run.px)) < LANE_W * 0.75) { mesh.setMatrixAt(i, zero); this.burst(p.clone(), 5, this.mats.rot!, 0.6) }
-        })
-        mesh.instanceMatrix.needsUpdate = true
+        for (const bm of [this.rotMesh, this.sneakMesh]) if (bm) this.breakBoards(bm, (p) => Math.abs(p.z - run.pz) < 1.9 && Math.abs(p.x - X(run.px)) < LANE_W * 0.75, this.mats.rot!)
+      }
+      if (e === 'beaver') {
+        // the gnawed planks of its lane drop away in front of him
+        const s = run.obs.find((x) => x.ob.kind === 'beaver' && x.broke && x.t0 === run.t) ?? run.obs.filter((x) => x.ob.kind === 'beaver' && x.broke).pop()
+        if (s && this.sneakMesh) {
+          const lx = X(baitX(s.ob))
+          this.breakBoards(this.sneakMesh, (p) => p.z > s.ob.z - 0.3 && p.z < s.ob.z + s.ob.len + 0.3 && Math.abs(p.x - lx) < LANE_W * 0.75, this.mats.board)
+        }
       }
       if (e === 'swing') {
         // the axe goes up, then comes down on the log as he reaches it: the swing is timed to the log it chops
@@ -1110,16 +1271,16 @@ export class World {
     if (run.dead) {
       this.deathT += dt
       const d = this.deathT
-      if (run.dead === 'gap' || run.dead === 'rot') {
+      if (run.dead === 'gap' || run.dead === 'rot' || run.dead === 'beaver') {
         // down through the middle of the hole he went in by
-        const hole = run.obs.filter((s) => (s.ob.kind === 'gap' || s.ob.kind === 'rot') && s.ob.z < run.pz + 0.5).pop()
+        const hole = run.obs.filter((s) => (s.ob.kind === 'gap' || s.ob.kind === 'rot' || s.ob.kind === 'beaver') && s.ob.z < run.pz + 0.5).pop()
         if (hole) m.root.position.z = Math.min(run.pz, hole.ob.z + hole.ob.len * 0.5)
         m.root.position.y = Math.max(-40, (run.dead === 'rot' ? -0.35 : Math.min(run.py, -0.2)) - (run.dead === 'rot' ? 1.6 : 3.2) * d * d)
       }
       // knocked back off what he ran into, so he lands in front of it, not on it
-      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill' || run.dead === 'ironrun' || run.dead === 'barrel') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
+      if (run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'spill' || run.dead === 'ironrun' || run.dead === 'barrel' || run.dead === 'bear' || run.dead === 'rolltree') m.root.position.z = run.pz - Math.min(1.3, d * 3.5)
       // knocked silly: stars round his head
-      if (run.dead === 'ironrun' || run.dead === 'iron' || run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'barrel') {
+      if (run.dead === 'ironrun' || run.dead === 'iron' || run.dead === 'pile' || run.dead === 'branch' || run.dead === 'swing' || run.dead === 'barrel' || run.dead === 'bear' || run.dead === 'rolltree' || run.dead === 'seesaw') {
         if (!this.dizzy) { this.dizzy = dizzyStars(); this.level.add(this.dizzy) }
         const head = this.man.root.getObjectByName('mixamorigHead')
         if (head) head.getWorldPosition(this.dizzy.position)
@@ -1210,6 +1371,75 @@ export class World {
           b.rotation.x = (s.bz - o.z) / BARREL_R
         }
         b.visible = !(s.done && s.bz !== undefined && s.bz < run.pz - 6)
+      }
+      if (o.kind === 'bear') {
+        const [bear, head, puffs, paw] = v.parts as [Group, Group, Group, Mesh]
+        // asleep: slow breaths, the body rising and falling, puffs drifting up from the nose
+        const breath = Math.sin(this.time * 1.6 + o.z)
+        bear.children[0]!.scale.y = 0.85 + 0.03 * breath
+        puffs.children.forEach((p, k) => {
+          const ph = (this.time * 0.6 + k / 3) % 1
+          p.position.set(0, ph * 0.7, -ph * 0.2)
+          p.scale.setScalar(0.5 + ph * 1.2)
+          p.visible = ph < 0.85
+        })
+        if (s.triggered) {
+          // woken: he heaves up on his hind legs, head up, and a big paw sweeps
+          const k = Math.min(1, (t - s.t0) / 0.35)
+          bear.position.y = k * 1.0
+          bear.rotation.x = -k * 0.6
+          head.position.y = 0.62 + k * 0.6
+          paw.rotation.x = -Math.sin(Math.min(1, (t - s.t0) / 0.5) * Math.PI) * 1.6
+          puffs.visible = false
+        }
+      }
+      if (o.kind === 'beaver') {
+        const [, beaver] = v.parts as [Group, Group]
+        beaver.position.y = 0.4 + Math.abs(Math.sin(this.time * 18)) * 0.03
+        // chips fly from the post while it gnaws (only near enough to see)
+        const dz = o.z - run.pz
+        if (!s.broke && dz > 0 && dz < 35 && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3)) {
+          const at = new Vector3(X(baitX(o)) * 1.0 + Math.sign(X(baitX(o))) * 0.9, 0.5, o.z + o.len * 0.5)
+          this.burst(at, 3, this.mats.chip, 0.35)
+        }
+      }
+      if (o.kind === 'seesaw') {
+        const [arm, log, flyer] = v.parts as [Group, Mesh, Mesh]
+        const side = Math.sign(X(baitX(o)))
+        if (s.triggered) {
+          const age = t - s.t0
+          arm.rotation.z = side * (0.12 - 0.55 * Math.min(1, age / 0.08))
+          log.visible = false
+          // the log flies up out of the far end and comes down where he is now
+          const k = Math.min(1, age / SEESAW_FLIGHT)
+          const from = new Vector3(side * (HALF + 1.4), 0.9, 0)
+          const to = new Vector3(X(run.px), Math.max(run.py, 0) + 1.9, run.pz - o.z)
+          flyer.visible = !(s.done && !run.dead && age > SEESAW_FLIGHT + 0.6)
+          flyer.position.lerpVectors(from, to, k)
+          flyer.position.y += Math.sin(k * Math.PI) * 3.2
+          flyer.rotation.z = age * 9
+          if (age > SEESAW_FLIGHT) {
+            // on his head if it got him; bounced off the helmet otherwise
+            const after = age - SEESAW_FLIGHT
+            flyer.position.set(to.x + (run.dead ? 0 : after * 3), run.dead ? 1.75 - Math.min(1.2, after * 2) : to.y + after * 2 - after * after * 12, to.z)
+          }
+        }
+      }
+      if (o.kind === 'rolltree') {
+        const [pivot, roller] = v.parts as [Group, Mesh]
+        if (s.triggered) {
+          const age = t - s.t0
+          const side = Math.sign(pivot.position.x)
+          const k = Math.min(1, age / ROLLTREE_FALL)
+          pivot.rotation.z = side * (Math.PI / 2) * k * k
+          if (age >= ROLLTREE_FALL && s.bz !== undefined) {
+            pivot.visible = false
+            roller.visible = true
+            roller.position.z = s.bz - o.z
+            roller.rotation.x = (s.bz - o.z) / 0.42
+          }
+          if (s.done && s.bz !== undefined && s.bz < run.pz - 6) roller.visible = false
+        }
       }
       if (o.kind === 'spill' && s.triggered) {
         const k = Math.min(1, (t - s.t0) / SPILL_ROLL)
@@ -1343,7 +1573,7 @@ export class World {
       this.replayT += dt
       const h = this.man.root.position
       const side = replay === 'tree' ? new Vector3(3.6, 1.4, 3.2) : replay === 'bees' || replay === 'hive' ? new Vector3(1.3, 2.3, -3.4)
-        : replay === 'gap' || replay === 'rot' ? new Vector3(3.2, 1.2, 1.6) : new Vector3(-2.6, 1.3, 3.0)
+        : replay === 'gap' || replay === 'rot' || replay === 'beaver' ? new Vector3(3.2, 1.2, 1.6) : new Vector3(-2.6, 1.3, 3.0)
       target = h.clone().add(side.multiplyScalar(1 - Math.min(0.3, this.replayT * 0.7)))
       look = h.clone().add(new Vector3(0, 1.0, replay === 'tree' ? 0.6 : replay === 'bees' || replay === 'hive' ? 2.5 : 1.2))
     } else if (run.dead && deadFor > 0) {
@@ -1353,16 +1583,16 @@ export class World {
       const why = run.dead
       let off: Vector3, at: Vector3
       if (why === 'bees' || why === 'hive') { off = new Vector3(1.4, 1.75, 2.7); at = new Vector3(0, 1.3, 0) }
-      else if (why === 'gap' || why === 'rot') {
+      else if (why === 'gap' || why === 'rot' || why === 'beaver') {
         // from the edge above, looking down after him as he drops away
         // a gap: from beside the walkway, just at deck height, looking in under it as he drops away;
         // a rotten plank: in front of him, low, as he sinks through the boards with his arms up
-        off = why === 'gap' ? new Vector3(3.7 - h.x, 0.15 - h.y, -0.8) : new Vector3(0.8, 1.5 - h.y, 3.3)
-        at = why === 'gap' ? new Vector3(0, 0.5, 0.15) : new Vector3(0, 0.9, 0)
+        off = why !== 'rot' ? new Vector3(3.7 - h.x, 0.15 - h.y, -0.8) : new Vector3(0.8, 1.5 - h.y, 3.3)
+        at = why !== 'rot' ? new Vector3(0, 0.5, 0.15) : new Vector3(0, 0.9, 0)
       } else if (why === 'tree' || why === 'spill' || why === 'swing') { off = new Vector3(2.4, 1.5, 1.8); at = new Vector3(0, 0.45, 0.2) }
       else if (why === 'iron') { off = new Vector3(1.3, 1.6, 2.2); at = new Vector3(0, 1.2, 0) }
       else { off = new Vector3(-1.5, 2.0, 2.5); at = new Vector3(0, 0.8, 0) }
-      target = h.clone().add(why === 'gap' || why === 'rot' ? off : off.multiplyScalar(push))
+      target = h.clone().add(why === 'gap' || why === 'rot' || why === 'beaver' ? off : off.multiplyScalar(push))
       look = h.clone().add(at)
       if (deadFor < 0.05) this.snap = true
     }

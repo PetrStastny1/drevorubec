@@ -259,3 +259,60 @@ test('the bees sting you where you stand, on the walkway', () => {
   assert.equal(run.dead, 'bees')
   assert.ok(run.py >= 0 && Math.abs(run.px) < 2, 'still on the walkway')
 })
+
+const trap = (kind: string, extra: Record<string, unknown> = {}) =>
+  ({ coins: [], place: 0, speed: 7.6, finish: 40, obs: [{ kind, z: 20, len: 1, lanes: 7, warn: false, tutorial: false, phase: 0, ...extra }] }) as never
+
+test('the sleeping bear: chop it or run into it and it gets you; jump it and you are through', () => {
+  const chop = startRun(trap('bear'))
+  runUntil(chop, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 3 ? 'chop' : 'none'))
+  assert.equal(chop.dead, 'bear')
+  const run = startRun(trap('bear'))
+  runUntil(run, (r) => !!r.dead || r.won)
+  assert.equal(run.dead, 'bear')
+  const jump = startRun(trap('bear'))
+  runUntil(jump, (r) => !!r.dead || r.won, (r) => (20 - r.pz < 2.4 && r.py <= 0 ? 'jump' : 'none'))
+  assert.equal(jump.won, true)
+})
+
+test("the beaver's lane gives way; another lane is safe", () => {
+  const stay = startRun(trap('beaver', { lanes: 1, len: 2.4 }))
+  runUntil(stay, (r) => !!r.dead || r.won, (r) => (r.lane > -1 ? 'left' : 'none'))
+  assert.equal(stay.dead, 'beaver')
+  const away = startRun(trap('beaver', { lanes: 1, len: 2.4 }))
+  runUntil(away, (r) => !!r.dead || r.won)
+  assert.equal(away.won, true)
+})
+
+test('the seesaw: step on its end and the log lands on you; jump it or keep to another lane', () => {
+  const step1 = startRun(trap('seesaw', { lanes: 4 }))
+  runUntil(step1, (r) => !!r.dead || r.won, (r) => (r.lane < 1 ? 'right' : 'none'))
+  assert.equal(step1.dead, 'seesaw')
+  const other = startRun(trap('seesaw', { lanes: 4 }))
+  runUntil(other, (r) => !!r.dead || r.won)
+  assert.equal(other.won, true)
+  const jump = startRun(trap('seesaw', { lanes: 4 }))
+  runUntil(jump, (r) => !!r.dead || r.won, (r) => (r.lane < 1 ? 'right' : 20 - r.pz < 1.2 && r.py <= 0 ? 'jump' : 'none'))
+  assert.equal(jump.won, true)
+})
+
+test('the rolling tree rolls at you: standing in its way ends the run, a timed jump clears it', () => {
+  const stand = startRun(trap('rolltree'))
+  runUntil(stand, (r) => !!r.dead || r.won)
+  assert.equal(stand.dead, 'rolltree')
+  const leap = startRun(trap('rolltree'))
+  runUntil(leap, (r) => !!r.dead || r.won, (r) => {
+    const s = r.obs[0]!
+    if (!s.triggered || r.py > 0) return 'none'
+    const close = r.level.speed + (r.t - s.t0 > 0.45 ? 3.2 : 0)
+    const rel = s.bz! - r.pz
+    return rel > close * 0.3 && rel < close * 0.45 ? 'jump' : 'none'
+  })
+  assert.equal(leap.won, true)
+})
+
+test('a disguised rotten plank gives way just like a green one', () => {
+  const run = startRun(trap('rot', { lanes: 2, len: 2.4, phase: 1 }))
+  runUntil(run, (r) => !!r.dead || r.won)
+  assert.equal(run.dead, 'rot')
+})
