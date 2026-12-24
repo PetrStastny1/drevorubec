@@ -87,9 +87,12 @@ const ITEM_ICON = { axe: 'axe', helmet: 'hardHat', boots: 'footprints', magnet: 
 /** Items that come in the named sets (Professional … Legendary); the rest are named by step. */
 const SETS: Item[] = ['axe', 'helmet', 'boots']
 
-function newRun(i: number): void {
+function newRun(i: number, play = false): void {
   levelIdx = i
-  run = startRun(all[i], save.seenRotten, save.gear)
+  // the level after a bear smashed his axe is run with the old basic one; then his own again
+  const old = play && save.oldAxe
+  run = startRun(all[i], save.seenRotten, old ? { ...save.gear, axe: 0 } : save.gear)
+  if (old) { save.oldAxe = false; writeSave(save) }
   banked = false
   world.build(run)
   deadFor = 0
@@ -287,7 +290,7 @@ async function startLevel(i: number): Promise<void> {
     try { await platform.midgame(adHooks) } finally { adRunning = false }
   }
   queued = 'none'
-  newRun(i)
+  newRun(i, true)
   show('play')
 }
 
@@ -483,7 +486,7 @@ function frame(now: number): void {
       let total = 0
       for (let k = history.length - 1; k >= 0; k--) { total += history[k]!.dt; if (total > REPLAY_SEC) { history = history.slice(k); break } }
     }
-    if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins }
+    if ((run.won || run.dead) && !banked) { banked = true; save.coins += run.coins; if (run.mauled) save.oldAxe = true }
     if (run.won) {
       save.wood += run.wood
       if (levelIdx + 1 > save.unlocked && levelIdx + 1 < LEVEL_COUNT) save.unlocked = levelIdx + 1
