@@ -444,7 +444,7 @@ function watchSpeed(dt: number): void {
   perfTime += dt
   perfFrames++
   if (perfTime > 3) {
-    if (perfFrames / perfTime < 45) { lowered = true; world.lowerQuality() }
+    if (perfFrames / perfTime < 45 && !world.lowerQuality()) lowered = true
     perfTime = 0
     perfFrames = 0
   }

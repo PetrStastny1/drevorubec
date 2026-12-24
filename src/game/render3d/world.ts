@@ -507,16 +507,19 @@ export class World {
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
   }
 
-  /** For slow phones: fewer pixels and no shadows. */
-  lowerQuality(): void {
+  /** For slow phones, a step at a time, none of which recompiles a shader (that froze the game for seconds on a
+   * phone): first the picture finish goes, then fewer pixels, a coarser shadow and a sparser forest from the next
+   * level on. Returns false when there is nothing left to drop. */
+  lowerQuality(): boolean {
+    if (this.post) { this.post = null; return true }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))
-    this.renderer.shadowMap.enabled = false
-    this.sun.castShadow = false
-    this.post = null
-    // half the forest on slow phones: rebuild it sparser from the next level on
+    const sh = this.sun.shadow
+    sh.mapSize.set(512, 512)
+    sh.map?.dispose()
+    sh.map = null
     this.quality = 0.6
     this.themeKey = ''
-    this.scene.traverse((o) => { const m = (o as Mesh).material as Material | Material[] | undefined; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true })
+    return false
   }
 
   /** The shirt and trousers to put on the lumberjack from the next build on. */
@@ -781,6 +784,8 @@ export class World {
     this.level.add(this.man.root)
     this.man.land()
     this.snap = true
+    // compile every material of the level now, while the level loads, not when a trap first comes into view
+    this.renderer.compile(this.scene, this.camera)
   }
 
   private obView(s: ObState): ObView {
