@@ -17,6 +17,8 @@ import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes
 
 /** The charging bear: its height (m), and the turn that faces the Meshy model down the walkway at you. */
 const BEAR_H = 1.45, BEAR_YAW = Math.PI
+/** The pieces of an axe the bear snaps in two. */
+const AXE_STEEL = new MeshLambertMaterial({ color: '#a7b0ba' }), AXE_WOOD = new MeshLambertMaterial({ color: '#8a5a2b' })
 
 const X = (x: number) => -x
 const SIDE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side')
@@ -220,6 +222,7 @@ export class World {
   private punch = 0
   private flung: { o: Object3D; v: Vector3; w: Vector3; life: number }[] = []
   private redressAt = -1
+  private slashes: { o: Mesh; life: number }[] = []
   /** Slowed time since the run ended, and the bees that come for him. */
   private deathT = 0
   private replayT = 0
@@ -1139,6 +1142,18 @@ export class World {
   }
 
   /** The log splits: long splinters of fresh wood and bark spin up high, out to the sides and back towards you. */
+  /** Three white claw slashes across the screen at a point, fading fast. */
+  private claws(at: Vector3): void {
+    for (let k = 0; k < 3; k++) {
+      const m = new Mesh(new PlaneGeometry(0.09, 1.5), new MeshBasicMaterial({ color: '#fff7ea', transparent: true, opacity: 1, depthTest: false }))
+      m.position.copy(at).add(new Vector3((k - 1) * 0.28, 0, -0.6))
+      m.rotation.set(0, Math.PI, -0.7)
+      m.renderOrder = 10
+      this.scene.add(m)
+      this.slashes.push({ o: m, life: 0.32 })
+    }
+  }
+
   private splinters(at: Vector3, more: number): void {
     const r = Math.random
     const n = Math.round(18 * more * this.quality)
@@ -1204,23 +1219,43 @@ export class World {
       if (e === 'win') { const c = (this.man as Man & { cheer?: () => void }).cheer; if (c) c(); else this.man.idle() }
       if (e === 'bonk') { this.man.bonk(run.shield === 0); this.shake = Math.max(this.shake, 0.25) }
       if (e === 'mauled') {
-        // the bear's paw: the helmet flies off, the axe is smashed out of his hand in two; he pulls out his old axe
-        this.man.bonk(true)
+        // the bear's paw: three claw slashes across him, he is knocked back a step, the helmet flies off spinning and
+        // the axe snaps in two (head one way, handle the other); he runs on with empty hands
+        const man = this.man as Man & { stagger?: () => void; helmet?: () => Object3D | null }
+        man.stagger?.()
+        const at = new Vector3(X(run.px), 1.25, run.pz + 0.2)
+        this.claws(at)
+        const helmet = man.helmet?.()
+        if (helmet?.visible) {
+          helmet.updateWorldMatrix(true, false)
+          const c = helmet.clone()
+          helmet.matrixWorld.decompose(c.position, c.quaternion, c.scale)
+          this.scene.add(c)
+          this.flung.push({ o: c, v: new Vector3(-1.2, 6.5, -1.5), w: new Vector3(11, 3, 6), life: 1.5 })
+          helmet.visible = false
+        }
         const axe = this.man.axe
         if (axe.visible) {
           axe.updateWorldMatrix(true, false)
-          for (const half of [0, 1]) {
-            const c = axe.clone()
-            axe.matrixWorld.decompose(c.position, c.quaternion, c.scale)
-            if (half) c.scale.multiplyScalar(0.6)
-            this.scene.add(c)
-            this.flung.push({ o: c, v: new Vector3((half ? 1.5 : -2.2), 4.5 + half, 2 - half * 3), w: new Vector3(9, half ? -6 : 7, 4), life: 1.4 })
-          }
+          const p = new Vector3().setFromMatrixPosition(axe.matrixWorld)
+          const head = new Group()
+          const blade = new Mesh(new BoxGeometry(0.06, 0.26, 0.3), AXE_STEEL)
+          const stub = new Mesh(new CylinderGeometry(0.035, 0.035, 0.22, 8), AXE_WOOD)
+          stub.position.y = -0.14
+          head.add(blade, stub)
+          head.position.copy(p).add(new Vector3(0, 0.3, 0))
+          const handle = new Mesh(new CylinderGeometry(0.035, 0.04, 0.5, 8), AXE_WOOD)
+          handle.position.copy(p)
+          for (const piece of [head, handle]) { piece.traverse((o) => { o.castShadow = true }); this.scene.add(piece) }
+          this.flung.push({ o: head, v: new Vector3(2.6, 5.5, 1.2), w: new Vector3(14, 2, 9), life: 1.5 })
+          this.flung.push({ o: handle, v: new Vector3(-2.4, 4, -0.8), w: new Vector3(-9, 4, 12), life: 1.5 })
           axe.visible = false
+          this.splinters(p, 1.6)
         }
-        this.redressAt = this.time + 0.7
-        this.burst(new Vector3(X(run.px), 1.3, run.pz + 0.3), 22, this.mats.chip, 1.2)
-        this.shake = Math.max(this.shake, 0.45)
+        this.redressAt = this.time + 0.45
+        this.burst(at, 26, this.mats.chip, 1.3)
+        this.shake = Math.max(this.shake, 0.6)
+        this.punch = 1
       }
       if (e === 'coin') this.burst(new Vector3(X(run.px), Math.max(0, run.py) + 1.2, run.pz + 0.4), 8, this.mats.gold, 0.6)
       if (e === 'chop') this.chopAt.push({ at: this.time + (Math.max(0, ...run.obs.map((s, i) => (s.done && s.t0 > run.t - 0.1 ? this.chopLead[i] ?? 0 : 0)))), streak: run.chopStreak })
@@ -1268,6 +1303,13 @@ export class World {
       if (f.life <= 0) this.scene.remove(f.o)
     }
     this.flung = this.flung.filter((f) => f.life > 0)
+    for (const sl of this.slashes) {
+      sl.life -= dt
+      ;(sl.o.material as MeshBasicMaterial).opacity = Math.max(0, sl.life / 0.32)
+      sl.o.scale.y = 1 + (0.32 - sl.life) * 2
+      if (sl.life <= 0) this.scene.remove(sl.o)
+    }
+    this.slashes = this.slashes.filter((sl) => sl.life > 0)
     // the end of a run, in slow motion: down into the drop, or the bees all over him
     if (this.coins) this.coins.visible = !run.dead && !replay
     // in the bees' replay he stays on the boards (in play he runs off the edge to get away from them)
@@ -1393,8 +1435,8 @@ export class World {
           // the paw: it rears up as it reaches him, then drops back down and runs on
           if (s.broke) {
             const k = Math.max(0, 1 - Math.abs(s.bz - run.pz) / 2.2)
-            body.rotation.x = -0.7 * k
-            bear.position.y += 0.5 * k
+            body.rotation.x = -1.0 * k
+            bear.position.y += 0.75 * k
           }
         } else {
           // waiting: heavy breathing, the head low

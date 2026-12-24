@@ -448,13 +448,17 @@ function watchSpeed(dt: number): void {
   }
 }
 
+let slowFor = 0
 function frame(now: number): void {
   const raw = (now - last) / 1000
   const dt = Math.min(0.05, raw)
   last = now
   if (!testMode) watchSpeed(raw)
+  // the bear's paw: a moment of slow motion
+  const slow = slowFor > 0 && screen === 'play' ? 0.3 : 1
+  if (slowFor > 0) slowFor -= raw
   if (screen === 'play') {
-    acc += dt
+    acc += dt * slow
     while (acc >= DT) {
       let act = queued
       queued = 'none'
@@ -477,7 +481,7 @@ function frame(now: number): void {
       if (e === 'chopcoin') { sound.coin(); popCoins(run.lastChop) }
       if (e === 'bonk') sound.clang()
       if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bear') sound.land()
-      if (e === 'mauled') sound.clang()
+      if (e === 'mauled') { sound.clang(); slowFor = 0.5 }
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }
@@ -533,7 +537,7 @@ function frame(now: number): void {
       replay.i++
       if (replay.i >= replay.frames.length) replay = null
     }
-  } else world.render(run, frozen ? 0 : dt * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
+  } else world.render(run, frozen ? 0 : dt * slow * (screen === 'dead' ? (deadFor < DEATH_SHOT ? 0.32 : 0.6) : 1), deadFor, menu)
   run.events.length = 0
   if (!stepped) requestAnimationFrame(frame)
 }

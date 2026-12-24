@@ -255,7 +255,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
 
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
-    let bonkT = -1, bonkLast = false
+    let bonkT = -1, bonkLast = false, staggerT = 0
     const SWING = fit('swing', [0.42])[0]!
     const HEAVE = fit('heave', [-0.4, -1.7, 0.5, 0.9])
     const lq = new Quaternion(), lp = new Quaternion(), lax = new Vector3()
@@ -350,6 +350,8 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       get axe() { return axes[gearNow.axe] ?? axes[0]! },
       update(dt) {
         if (biteT > 0) { biteT -= dt; dt *= 0.15 }
+        // knocked back by the bear's paw, then straight back into his run
+        if (staggerT > 0) { staggerT -= dt; if (staggerT <= 0 && !held) startRun(0.12) }
         if (swingLeft > 0) {
           swingLeft -= dt
           // after the blow: back to the run, or to standing if he is waiting (at a hive)
@@ -435,6 +437,8 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       bonk(last) { bonkT = 0; bonkLast = last },
     }
     ;(man as Man & { probe(): unknown }).probe = () => all.filter((x) => x.isScheduled()).map((x) => `${x.getClip().name}:${x.getEffectiveWeight().toFixed(2)}${x.paused ? 'P' : ''}@${x.timeScale.toFixed(2)}`).join(' ')
+    ;(man as Man & { stagger(): void }).stagger = () => { swingLeft = 0; staggerT = 0.3; const a = deaths.knock!; a.reset(); a.timeScale = 1.0; only([a], 0.05) }
+    ;(man as Man & { helmet(): Object3D | null }).helmet = () => helmets[gearNow.helmet] ?? null
     ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
     man.dress(gearNow)
     return man
