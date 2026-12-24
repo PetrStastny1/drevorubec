@@ -92,6 +92,8 @@ export interface Run {
   lastChop: number
   /** Which of the level's coins are taken. */
   taken: boolean[]
+  /** Coins the magnet has caught: where each one is now (x, y, z) as it flies to him; null for the rest. */
+  pulled: ([number, number, number] | null)[]
   /** Knocks the helmet can still take this run. */
   shield: number
   /** A bear caught him: axe and helmet smashed; he runs the rest of the level with no axe (logs must be jumped). */
@@ -126,7 +128,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
     level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
-    dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), shield: gear.helmet, mauled: false, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
+    dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), pulled: level.coins.map(() => null), shield: gear.helmet, mauled: false, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
     sinking: false,
@@ -213,20 +215,42 @@ export function step(run: Run, act: Act): void {
   if (!run.dead && !run.won) tutorial(run)
 }
 
+/** The magnet: how far round him it catches coins (m), by step. */
+export const MAGNET_R = [0, 2.4, 3.6, 5.2]
+
 function pickCoins(run: Run): void {
   const cs: Coin[] = run.level.coins
+  const R = MAGNET_R[run.gear.magnet] ?? 0
+  const hx = run.px, hy = run.py + BODY, hz = run.pz
   for (let i = 0; i < cs.length; i++) {
+    if (run.taken[i]) continue
     const c = cs[i]!
-    if (run.taken[i] || Math.abs(c.z - run.pz) > 0.7) continue
-    // the magnet draws coins in from further aside (a whole lane at its top step) and from a little higher
-    const pull = [0, 0.55, 1.1, 1.9][run.gear.magnet] ?? 0
-    if (Math.abs(c.lane * LANE_W - run.px) < 0.85 + pull && Math.abs(run.py + BODY - c.y) < 0.8 + pull * 0.4) {
-      run.taken[i] = true
-      run.coins += run.level.value ?? 1
-      run.picked++
-      run.events.push('coin')
+    let p = run.pulled[i] ?? null
+    // the magnet catches coins ahead of him and to the sides (other lanes too, higher steps reach further)
+    if (!p && R > 0) {
+      const dz = c.z - hz, dx = c.lane * LANE_W - hx, dy = c.y - hy
+      if (dz > -0.5 && dz < R && Math.abs(dx) < R * 0.9 && Math.abs(dy) < 1.4 + R * 0.25) p = run.pulled[i] = [c.lane * LANE_W, c.y, c.z]
     }
+    if (p) {
+      // a caught coin flies in to him, faster the closer it gets
+      const vx = hx - p[0], vy = hy - p[1], vz = hz + 0.3 - p[2]
+      const d = Math.hypot(vx, vy, vz)
+      const step = Math.min(d, (9 + run.level.speed + 18 / (0.5 + d)) * DT)
+      if (d > 1e-6) { p[0] += (vx / d) * step; p[1] += (vy / d) * step; p[2] += (vz / d) * step + run.level.speed * DT * 0.5 }
+      if (d < 0.55) take(run, i)
+      continue
+    }
+    if (Math.abs(c.z - hz) > 0.7) continue
+    if (Math.abs(c.lane * LANE_W - hx) < 0.85 && Math.abs(hy - c.y) < 0.8) take(run, i)
   }
+}
+
+function take(run: Run, i: number): void {
+  run.taken[i] = true
+  run.pulled[i] = null
+  run.coins += run.level.value ?? 1
+  run.picked++
+  run.events.push('coin')
 }
 
 /** A knock that kills, unless the helmet takes it. */

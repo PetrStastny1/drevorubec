@@ -1659,7 +1659,10 @@ export class World {
         const far = c.z < run.pz - 4 || c.z > run.pz + 90
         const scale = run.taken[i] || far ? 0.0001 : 1
         this.coinQ.setFromAxisAngle(UP, this.time * 3 + c.z * 0.7)
-        this.coinM.compose(new Vector3(X(c.lane * LANE_W), c.y + Math.sin(this.time * 3 + c.z) * 0.06, c.z), this.coinQ, new Vector3(scale, scale, scale))
+        // a coin the magnet caught is drawn where it is on its way in to him
+        const pl = run.pulled?.[i]
+        const at = pl ? new Vector3(X(pl[0]), pl[1], pl[2]) : new Vector3(X(c.lane * LANE_W), c.y + Math.sin(this.time * 3 + c.z) * 0.06, c.z)
+        this.coinM.compose(at, this.coinQ, new Vector3(scale, scale, scale))
         this.coins.setMatrixAt(i, this.coinM)
       }
       this.coins.instanceMatrix.needsUpdate = true

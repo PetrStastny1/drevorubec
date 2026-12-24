@@ -31,5 +31,11 @@ test('the lucky coin pays more per log and the magnet reaches further aside', as
   const side = { coins: [{ z: 10, lane: 1, y: 1 }], place: 0, speed: 7, finish: 20, obs: [] }
   const got = (magnet: number) => { const r = startRun(side as never, false, { ...NO_GEAR, magnet }); for (let i = 0; i < 600 && !r.won; i++) step(r, 'none'); return r.picked }
   assert.equal(got(0), 0)
+  // even the first step catches a coin one lane over; the top one a coin two lanes over and up high
+  assert.equal(got(1), 1)
   assert.equal(got(3), 1)
+  const far = { coins: [{ z: 10, lane: -1, y: 2.1 }], place: 0, speed: 7, finish: 20, obs: [] }
+  const farGot = (magnet: number) => { const r = startRun(far as never, false, { ...NO_GEAR, magnet }); r.lane = 1; r.px = 1.6; for (let i = 0; i < 600 && !r.won; i++) step(r, 'none'); return r.picked }
+  assert.equal(farGot(1), 0)
+  assert.equal(farGot(3), 1)
 })
