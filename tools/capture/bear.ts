@@ -18,8 +18,8 @@ await p.evaluate((d) => {
   r.pz = s.ob.z - d; r.stopAtZ = Infinity
   for (const x of r.obs) if (x !== s) x.done = true
 }, Number(process.argv[3] ?? 24))
-for (let i = 0; i < 40; i++) {
-  const url = await p.evaluate(() => { (window as any).lj.advance(6); return (document.querySelector('canvas') as HTMLCanvasElement).toDataURL('image/jpeg', 0.85) })
+for (let i = 0; i < 30; i++) {
+  const url = await p.evaluate(() => { (window as any).lj.advance(4); return (document.querySelector('canvas') as HTMLCanvasElement).toDataURL('image/jpeg', 0.85) })
   writeFileSync(`/tmp/bear-${String(i).padStart(2, '0')}.jpg`, Buffer.from(url.split(',')[1]!, 'base64'))
 }
 console.log(await p.evaluate(() => { const r = (window as any).lj.run; return JSON.stringify({ dead: r.dead, mauled: r.mauled, gear: r.gear }) }))

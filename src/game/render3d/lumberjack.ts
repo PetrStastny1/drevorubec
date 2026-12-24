@@ -273,6 +273,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     let swingLeft = 0, swingDur = 1, chopN = 0, biteT = 0, cheerN = 0
     let slideOn = false, sliding = false
     let bonkT = -1, bonkLast = false, staggerT = 0
+    const STAGGER = 0.4
     const SWING = fit('swing', [0.42])[0]!
     const HEAVE = fit('heave', [-0.4, -1.7, 0.5, 0.9])
     const lq = new Quaternion(), lp = new Quaternion(), lax = new Vector3()
@@ -368,7 +369,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       update(dt) {
         if (biteT > 0) { biteT -= dt; dt *= 0.15 }
         // knocked back by the bear's paw, then straight back into his run
-        if (staggerT > 0) { staggerT -= dt; if (staggerT <= 0 && !held) startRun(0.12) }
+        if (staggerT > 0) staggerT -= dt
         if (swingLeft > 0) {
           swingLeft -= dt
           // after the blow: back to the run, or to standing if he is waiting (at a hive)
@@ -389,6 +390,13 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         // the clips leave the hand open; close the right fist round the axe handle
         for (const b of fingers) b.quaternion.multiply(curl)
         if (!held && !idling && swingLeft <= 0 && staggerT <= 0) untwist()
+        // knocked back by the paw: he rears back with his arms flung up, still running, then gathers himself
+        if (staggerT > 0 && !held) {
+          const k = Math.sin(Math.PI * (1 - staggerT / STAGGER))
+          lean(bones.Spine1 ?? bones.Spine!, -0.6 * k)
+          lean(bones.RightArm!, -1.4 * k)
+          if (bones.LeftArm) lean(bones.LeftArm, -1.4 * k)
+        }
         // a real wood-splitter's blow on top of the clip: he leans back and heaves the axe high over his head,
         // then throws his whole back into it and brings it down hard (?heave=back,raise,forward,strike)
         if (swingLeft > 0 && chopUp.getEffectiveWeight() > 0.3) {
@@ -470,7 +478,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     // the shoulder line's turn (degrees) and tilt, for the capture tools
     const tw = () => { const l = at(bones.LeftArm!), r = at(bones.RightArm!); return `tw:${(Math.atan((r.z - l.z) / (r.x - l.x)) * 57.3).toFixed(1)} tl:${(Math.atan2(r.y - l.y, Math.hypot(r.x - l.x, r.z - l.z)) * 57.3).toFixed(1)}` }
     ;(man as Man & { probe(): unknown }).probe = () => tw() + ' ' + all.filter((x) => x.isScheduled()).map((x) => `${x.getClip().name}:${x.getEffectiveWeight().toFixed(2)}${x.paused ? 'P' : ''}@${x.timeScale.toFixed(2)}`).join(' ')
-    ;(man as Man & { stagger(): void }).stagger = () => { swingLeft = 0; staggerT = 0.3; const a = deaths.knock!; a.reset(); a.timeScale = 1.0; only([a], 0.05) }
+    ;(man as Man & { stagger(): void }).stagger = () => { swingLeft = 0; staggerT = STAGGER }
     ;(man as Man & { helmet(): Object3D | null }).helmet = () => helmets[gearNow.helmet] ?? null
     ;(man as Man & { cheer(): void }).cheer = () => { held = true; swingLeft = 0; const a = cheers[cheerN++ % cheers.length]!; a.reset(); only([a], 0.2) }
     man.dress(gearNow)

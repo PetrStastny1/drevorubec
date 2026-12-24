@@ -19,6 +19,8 @@ import { themeFor, trackFor, type Crown, type Drift, type Theme } from './themes
 
 /** The charging bear: its height (m), and the turn that faces the Meshy model down the walkway at you. */
 const BEAR_H = 1.45, BEAR_YAW = Math.PI
+/** How long the bear's strike shot lasts, in game time (it plays in slow motion). */
+export const BEAR_SHOT = 0.5
 /** The beaver: its height (m), and the turn that points the Meshy model's head down the walkway at you. */
 const BEAVER_H = 0.75, BEAVER_YAW = -Math.PI / 2
 /** The pieces of an axe the bear snaps in two. */
@@ -143,6 +145,10 @@ export class World {
   private sunDisc!: Mesh
   private shafts: Mesh[] = []
   private shaftPower = 0
+  /** The bear's strike shot runs until this time (world time). */
+  private bearShot = -1
+  private bearShotSide = 1
+  private inShot = false
   private plain = false
   private mats!: Record<string, Material>
   private tex!: Record<string, Texture>
@@ -1291,6 +1297,10 @@ export class World {
           this.splinters(p, 1.6)
         }
         this.redressAt = this.time + 0.45
+        // the shot: a cut to a low angle from in front, the bear rearing over him (the game runs slow meanwhile)
+        this.bearShot = this.time + BEAR_SHOT
+        this.bearShotSide = run.obs.some((x) => x.ob.kind === 'bear' && x.broke && (x.bx ?? 0) > run.px) ? 1 : -1
+        this.snap = true
         this.burst(at, 26, this.mats.chip, 1.3)
         this.shake = Math.max(this.shake, 0.6)
         this.punch = 1
@@ -1697,6 +1707,14 @@ export class World {
       look = h.clone().add(at)
       if (deadFor < 0.05) this.snap = true
     }
+    if (!run.dead && this.time < this.bearShot) {
+      // the bear's strike: low and in front of him, a little to the side away from the bear, so both are in the frame
+      const h = this.man.root.position
+      const k = 1 - (this.bearShot - this.time) / BEAR_SHOT
+      target = h.clone().add(new Vector3(-this.bearShotSide * X(1) * (2.6 - k * 0.3), 1.45, 3.9 - k * 0.6))
+      look = h.clone().add(new Vector3(this.bearShotSide * X(1) * 0.35, 1.25, 0.4))
+      this.inShot = true
+    } else if (this.inShot) { this.inShot = false; this.snap = true }
     if (menu) {
       // in front of him, a little below his face, swaying slowly; he stands in the upper half, above the buttons
       target = new Vector3(X(run.px) + Math.sin(this.time * 0.25) * 0.8, 1.5, run.pz + 4.4)

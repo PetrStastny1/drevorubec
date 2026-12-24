@@ -7,7 +7,7 @@ import { NO_GEAR, revive } from '../game/logic/run.ts'
 import { themeFor } from '../game/render3d/themes.ts'
 import { dailyGift, OUTFITS, starsFor } from '../game/logic/rewards.ts'
 import { buy, ITEMS, maxStep, nextPrice, opensAt, type Item } from '../game/logic/shop.ts'
-import { World } from '../game/render3d/world.ts'
+import { BEAR_SHOT, World } from '../game/render3d/world.ts'
 import { Sound } from '../game/feedback/sound.ts'
 import { loadSave, writeSave } from '../game/storage/save.ts'
 import { setLanguage, t } from '../i18n/index.ts'
@@ -458,7 +458,7 @@ function frame(now: number): void {
   if (!testMode) watchSpeed(raw)
   // the bear's paw: a moment of slow motion
   const slow = slowFor > 0 && screen === 'play' ? 0.3 : 1
-  if (slowFor > 0) slowFor -= raw
+  if (slowFor > 0) { slowFor -= raw; if (slowFor <= 0 && screen === 'play') document.body.classList.remove('cine') }
   if (screen === 'play') {
     acc += dt * slow
     while (acc >= DT) {
@@ -483,7 +483,8 @@ function frame(now: number): void {
       if (e === 'chopcoin') { sound.coin(); popCoins(run.lastChop) }
       if (e === 'bonk') sound.clang()
       if (e === 'spill' || e === 'barrel' || e === 'beaver' || e === 'seesaw' || e === 'rolltree' || e === 'bear') sound.land()
-      if (e === 'mauled') { sound.clang(); slowFor = 0.5 }
+      // the bear's strike: slow motion and cinema bars while the shot plays (BEAR_SHOT of game time at 0.3 speed)
+      if (e === 'mauled') { sound.clang(); slowFor = BEAR_SHOT / 0.3; document.body.classList.add('cine') }
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
     }
