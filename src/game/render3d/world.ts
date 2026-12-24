@@ -1786,9 +1786,10 @@ export class World {
       this.snap = true
     }
     if (COVER) {
-      target = new Vector3(X(run.px) + 1.9, 1.25, run.pz + 3.1)
-      look = new Vector3(X(run.px) + 0.05, 1.5, run.pz + 0.4)
-      this.camera.fov = 48
+      // from the side and a little ahead, low: him with the axe up and the log coming at him both in the frame
+      target = new Vector3(X(run.px) + 4.4, 1.2, run.pz + 1.6)
+      look = new Vector3(X(run.px), 1.25, run.pz + 0.6)
+      this.camera.fov = 46
       this.snap = true
     }
     if (this.snap) { this.camPos.copy(target); this.snap = false }
