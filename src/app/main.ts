@@ -373,6 +373,8 @@ screenEl.addEventListener('click', (e) => onAction(e))
 hud.addEventListener('click', (e) => onAction(e))
 function onAction(e: Event): void {
   if (adRunning) return
+  // any first tap starts the sound (and loads the music), not only one on a button
+  sound.unlock()
   const el = (e.target as HTMLElement).closest('[data-act],[data-level]') as HTMLElement | null
   // a tap anywhere on the death card (not on a button) is a retry, once the card has been up a moment
   if (!el) { if (screen === 'dead' && deadFor > DEATH_SHOT + 0.4 && !(e.target as HTMLElement).closest('.card')) retry(); return }
