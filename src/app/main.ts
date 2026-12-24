@@ -13,7 +13,7 @@ import { loadSave, writeSave } from '../game/storage/save.ts'
 import { setLanguage, t } from '../i18n/index.ts'
 import { icon } from '../ui/icons.ts'
 import { createPlatform } from '../platform/index.ts'
-import { debugParams } from '../debug.ts'
+import { DEBUG, debugParams } from '../debug.ts'
 
 type Screen = 'title' | 'levels' | 'settings' | 'shop' | 'play' | 'pause' | 'dead' | 'won'
 
@@ -26,7 +26,7 @@ const sound = new Sound()
 const save = loadSave()
 const all = levels()
 const params = new URLSearchParams(location.search)
-const testMode = debugParams.has('test')
+const testMode = DEBUG && debugParams.has('test')
 /** ?test&step: the clock only moves when a capture script calls lj.advance(frames), for videos at true speed. */
 const stepped = testMode && params.has('step')
 let fakeNow = 0
