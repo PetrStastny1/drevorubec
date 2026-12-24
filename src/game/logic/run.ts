@@ -6,6 +6,7 @@ export const LANE_W = 1.6
 export const HALF = 2.6
 const GRAVITY = 30
 export const JUMP_V = 9.6
+const JUMP_BUFFER = 0.15
 // how far ahead a tap can chop a log: far enough for a full heave of the axe before he reaches it
 const REACH = 4.2
 const CHOP_BUFFER = 0.22
@@ -100,6 +101,8 @@ export interface Run {
   mauled: boolean
   /** A jump asked for during the jump hint, made at the gap's edge. */
   jumpArmed: boolean
+  /** When a jump was asked for in the air: it is made as he lands, if that is soon enough (JUMP_BUFFER). */
+  jumpAsk: number
   /** Sliding under something until this time. */
   slideUntil: number
   /** A slide asked for during the slide hint, made just before the branch. */
@@ -127,7 +130,7 @@ export const baitX = (ob: Ob) => (ob.lanes & 1 ? -1 : ob.lanes & 4 ? 1 : 0) * LA
 
 export function startRun(level: Level, seenRotten = false, gear: Gear = NO_GEAR): Run {
   return {
-    level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9,
+    level, gear, t: 0, px: 0, py: 0, pz: -6, vy: 0, lane: 0, veering: false, blindUntil: -1, stopAtZ: Infinity, chopUntil: -1, swungAt: -9, jumpAsk: -9,
     dead: null, won: false, wood: 0, coins: 0, picked: 0, chopStreak: 0, lastChop: 0, taken: level.coins.map(() => false), pulled: level.coins.map(() => null), shield: gear.helmet, mauled: false, jumpArmed: false, slideUntil: -1, slideArmed: false, revived: false,
     hint: null, seenRotten, events: [],
     obs: level.obs.map((ob) => ({ ob, done: false, t0: 0, triggered: false, landed: false, landedAt: 0, baseX: 0, baseZ: 0, tipX: 0, tipZ: 0, broke: false })),
@@ -178,7 +181,9 @@ export function step(run: Run, act: Act): void {
   if (act === 'jump' && run.hint === 'jump') {
     run.hint = null
     run.jumpArmed = true
-  } else if (act === 'jump' && run.py <= 0.001 && !run.veering) { run.slideUntil = -1; jump(run) }
+  } else if (act === 'jump') run.jumpAsk = run.t
+  // a jump pressed a moment before he lands still counts: he goes up again as soon as his feet touch
+  if (run.jumpAsk > run.t - JUMP_BUFFER && run.py <= 0.001 && !run.veering) { run.jumpAsk = -9; run.slideUntil = -1; jump(run) }
   if (act === 'slide' && run.hint === 'slide') {
     run.hint = null
     run.slideArmed = true
@@ -403,7 +408,7 @@ function hazards(run: Run): void {
     switch (o.kind) {
       case 'log':
       case 'iron':
-        if (!s.done && run.pz > o.z - 0.55 && run.pz < o.z + 0.5 && run.py < 0.62) {
+        if (!s.done && run.pz > o.z - 0.45 && run.pz < o.z + 0.4 && run.py < 0.5) {
           if (o.kind === 'iron') return die(run, 'ironrun')
           hit(run, 'log', s)
           if (run.dead) return

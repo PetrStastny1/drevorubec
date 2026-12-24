@@ -57,12 +57,15 @@ function mix(a: unknown, b: unknown, f: number): unknown {
 const REPLAY_SEC = 1.0, REPLAY_SPEED = 0.4
 let history: { snap: Run; dt: number }[] = []
 let replay: { frames: { snap: Run; dt: number }[]; i: number; acc: number; why: string; reacted: boolean; speed: number } | null = null
-const snapshot = (r: Run): Run => {
-  const { level, ...rest } = r
-  const c = structuredClone(rest) as Run
-  c.level = level
-  return c
-}
+/** A copy of the run for the replay: its own numbers and obstacle states, the level shared; only the events of this one step. */
+const snapshot = (r: Run, events: Run['events']): Run => ({
+  ...r,
+  gear: { ...r.gear },
+  taken: r.taken.slice(),
+  pulled: r.pulled.map((p) => (p ? [p[0], p[1], p[2]] : null)),
+  obs: r.obs.map((o) => ({ ...o })),
+  events,
+})
 let acc = 0
 let queued: Act = 'none'
 let bot = debugParams.has('bot')
@@ -532,8 +535,15 @@ function frame(now: number): void {
       let act = queued
       queued = 'none'
       if (bot) act = run.hint === 'chop' ? 'chop' : run.hint === 'slide' ? 'slide' : botAct(run)
+      const before = run.events.length
       step(run, act)
       acc -= DT
+      // one kept frame per logic step (never per screen frame: on a 120 Hz phone every other screen frame has no step,
+      // and the slow replay would hold and jump)
+      if (!bot) {
+        history.push({ snap: snapshot(run, run.events.slice(before)), dt: DT })
+        if (history.length > Math.ceil(REPLAY_SEC / DT) + 1) history.shift()
+      }
       if (run.dead || run.won) break
     }
     for (const e of run.events) {
@@ -555,11 +565,6 @@ function frame(now: number): void {
       if (e === 'mauled') { sound.maul(); strikeFor = STRIKE; document.body.classList.add('cine') }
       if (e === 'slide') sound.swing()
       if (e === 'drop') sound.thud()
-    }
-    if (!bot) {
-      history.push({ snap: snapshot(run), dt })
-      let total = 0
-      for (let k = history.length - 1; k >= 0; k--) { total += history[k]!.dt; if (total > REPLAY_SEC) { history = history.slice(k); break } }
     }
     // the end of an endless leg: straight on into the next (the new run is not won, so nothing below fires)
     if (run.won && endlessRun) nextLeg()
@@ -618,6 +623,9 @@ function frame(now: number): void {
     replay.acc += dt * replay.speed
     while (replay && replay.acc >= replay.frames[replay.i]!.dt) {
       replay.acc -= replay.frames[replay.i]!.dt
+      // a frame skipped over on a slow screen still hands its events (a jump, a swing) to the next one
+      const left = replay.frames[replay.i]!.snap.events, next = replay.frames[replay.i + 1]
+      if (left.length && next) next.snap.events = [...left, ...next.snap.events]
       replay.i++
       if (replay.i >= replay.frames.length) replay = null
     }

@@ -1286,7 +1286,7 @@ export class World {
       }
       if (e === 'swing') {
         // the axe goes up, then comes down on the log as he reaches it: the swing is timed to the log it chops
-        const k = run.obs.findIndex((s, i) => s.ob.kind === 'log' && s.done && s.t0 > run.t - 0.1 && this.chopLead[i] === undefined)
+        const k = run.obs.findIndex((s, i) => s.ob.kind === 'log' && s.done && s.t0 > run.t - 0.1 && (replay !== undefined || this.chopLead[i] === undefined))
         const lead = k < 0 ? 0.3 : Math.max(0.12, Math.min(0.45, (run.obs[k]!.ob.z - run.pz - 1.0) / run.level.speed))
         if (k >= 0) this.chopLead[k] = lead
         this.man.swing(lead / 0.72)
@@ -1464,15 +1464,18 @@ export class World {
       const v = this.views[i]
       if (!v) return
       const o = s.ob
-      if ((o.kind === 'log') && s.done) {
-        const k = Math.max(0, t - s.t0 - (this.chopLead[i] ?? 0))
+      if (o.kind === 'log') {
+        // whole until chopped, then the halves fly apart; in the replay time runs back, so a chopped log stands whole again
+        const k = s.done ? Math.max(0, t - s.t0 - (this.chopLead[i] ?? 0)) : 0
         v.parts.forEach((p, j) => {
           const sx = j === 0 ? -1 : 1
           p.position.set(X(sx * (HALF / 2 + k * 6.5)), 0.38 + k * 5.5 - k * k * 13, k * 3)
           p.rotation.set(-k * 3, sx * k * 1.5, sx * k * 5)
         })
-        if (k > 1.4) v.root.visible = false
+        v.root.visible = k <= 1.4
       }
+      // the replay goes back to before something was knocked apart: it stands again (and bursts again when it is hit)
+      if (replay && !s.done && !v.root.visible && (o.kind === 'pile' || o.kind === 'spill' || o.kind === 'tree' || o.kind === 'branch' || o.kind === 'drop' || o.kind === 'swing')) v.root.visible = true
       // knocked apart by the helmet: it bursts into chips and is gone
       if (s.done && (o.kind === 'pile' || o.kind === 'spill' || o.kind === 'tree' || o.kind === 'branch' || o.kind === 'drop' || o.kind === 'swing') && v.root.visible) {
         v.root.visible = false
@@ -1737,8 +1740,12 @@ export class World {
       const h = this.man.root.position
       const side = replay === 'tree' ? new Vector3(3.6, 1.4, 3.2) : replay === 'bees' || replay === 'hive' ? new Vector3(1.3, 2.3, -3.4)
         : replay === 'gap' || replay === 'rot' || replay === 'beaver' ? new Vector3(3.2, 1.2, 1.6) : new Vector3(-2.6, 1.3, 3.0)
-      target = h.clone().add(side.multiplyScalar(1 - Math.min(0.3, this.replayT * 0.7)))
-      look = h.clone().add(new Vector3(0, 1.0, replay === 'tree' ? 0.6 : replay === 'bees' || replay === 'hive' ? 2.5 : 1.2))
+      // never below the deck: when he drops into a gap the camera stays up at the edge and looks down after him
+      const ground = new Vector3(h.x, Math.max(0, h.y), h.z)
+      target = ground.clone().add(side.multiplyScalar(1 - Math.min(0.3, this.replayT * 0.7)))
+      look = h.clone().add(new Vector3(0, 1.0, replay === 'tree' ? 0.6 : replay === 'bees' || replay === 'hive' ? 2.5 : 0.3))
+      // fixed to him: the slow motion is smooth, so a camera that trails behind would only make him slide about the frame
+      this.snap = true
     } else if (run.dead && deadFor > 0) {
       // a cut to a close-up that fits what got him, then a slow push in
       const h = this.man.root.position
@@ -1789,8 +1796,9 @@ export class World {
     this.camera.position.copy(this.camPos)
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt)
-      const a = this.shake * 0.35
-      this.camera.position.add(new Vector3((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, 0))
+      // a smooth wobble, not a new random jump every frame (which on a fast screen, or in slow motion, reads as jerking)
+      const a = replay ? 0 : this.shake * 0.18, w = this.time * 38
+      this.camera.position.add(new Vector3(Math.sin(w) * Math.cos(w * 0.61) * a, Math.sin(w * 1.37 + 1) * a, 0))
     }
     this.camera.lookAt(look)
     // a soft light from the camera, so faces and the front of things are never in the dark
