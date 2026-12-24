@@ -238,6 +238,8 @@ const CHOP = fit('chopcut', [3.62, 4.5])
     const jump = act(jumpClip, true)
     const slide = act(clip('slide_light'), true)
     const idleA = act(clip('Idle'))
+    // standing at a hive: the idle's legs alone, so a chop gets the whole upper body
+    const idleLower = act(part(clip('Idle'), false, 'idleL'))
     const cheers = [act(clip('Victory_Cheer')), act(clip('happy_jump_m')), act(clip('victory'))]
     const deaths: Record<string, AnimationAction> = {
       fall: act(clip('Fall1'), true), cover: act(clip('Victory_Cheer'), true),
@@ -247,7 +249,7 @@ const CHOP = fit('chopcut', [3.62, 4.5])
       // the stumble itself: the clip runs for three and a half seconds before he trips
       trip: act(cut(clip('sliding_stumble'), 'trip', 3.7, 6.2), true), zap: act(clip('Electrocuted_Fall'), true),
     }
-    const all = [runLower, runUpper, fastLower, fastUpper, chopUp, spinUp, jump, slide, idleA, ...cheers, ...Object.values(deaths)]
+    const all = [runLower, runUpper, fastLower, fastUpper, chopUp, spinUp, jump, slide, idleA, idleLower, ...cheers, ...Object.values(deaths)]
     const only = (keep: AnimationAction[], fade: number) => {
       for (const a of all) {
         if (keep.includes(a)) {
@@ -408,7 +410,10 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         const spinNow = chopN++ % 5 === 4
         swingLeft = (dur ?? SWING) * (spinNow ? 1.6 : 1)
         swingDur = swingLeft
-        legs()[1]!.fadeOut(0.04)
+        // standing (at a hive), the idle clip would average the blow away: swap it for its legs alone, and take a
+        // full, slower heave over the head (there is no log rushing up to time it to)
+        if (idling) { only([idleLower], 0.05); swingLeft = Math.max(swingLeft, 0.62); swingDur = swingLeft }
+        else legs()[1]!.fadeOut(0.04)
         const a = spinNow ? spinUp : chopUp, other = spinNow ? chopUp : spinUp
         if (other.isRunning()) other.fadeOut(0.04)
         a.reset()
@@ -426,7 +431,17 @@ const CHOP = fit('chopcut', [3.62, 4.5])
         jump.enabled = true; jump.setEffectiveWeight(LEAP[1]!); jump.play()
         for (const a of legs()) a.timeScale = stride(speedNow) * LEAP[0]!
       },
-      land() { held = false; swingLeft = 0; sliding = slideOn = false; airborne = false; if (jump.isScheduled()) jump.fadeOut(0.08); startRun(0.06) },
+      land() {
+        held = false; sliding = slideOn = false; airborne = false
+        if (jump.isScheduled()) jump.fadeOut(0.08)
+        // a blow under way (the one that cut the hive down) finishes over the legs as they start to run
+        if (swingLeft > 0) {
+          const ch = spinUp.getEffectiveWeight() > chopUp.getEffectiveWeight() ? spinUp : chopUp
+          idling = false; fast = speedNow > 4.5
+          only([legs()[0]!, ch], 0.08)
+          for (const a of legs()) a.timeScale = stride(speedNow)
+        } else startRun(0.06)
+      },
       die(why) {
         held = true
         swingLeft = 0
