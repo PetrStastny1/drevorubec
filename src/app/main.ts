@@ -494,7 +494,13 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'j' || k === 'J' || k === 'Enter') queued = 'chop'
 })
 window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })
-document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') show('pause') })
+document.addEventListener('visibilitychange', () => {
+  // Hidden page: silence everything on every screen (menus and the result cards play music too), pause a run.
+  sound.setHidden(document.hidden)
+  if (document.hidden && screen === 'play') show('pause')
+})
+window.addEventListener('pagehide', () => sound.setHidden(true))
+window.addEventListener('pageshow', () => sound.setHidden(document.hidden))
 
 // ---------- loop ----------
 function resize(): void {

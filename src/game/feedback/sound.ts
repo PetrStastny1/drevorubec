@@ -26,6 +26,7 @@ export class Sound {
   private coinRun = 0
   private coinAt = 0
   private lastChop = -1
+  private hidden = false
 
   unlock(): void {
     // iPhone/iPad: play as media, so the volume buttons set the game's loudness and the silent switch does not cut it off
@@ -44,7 +45,7 @@ export class Sound {
         this.apply()
       } catch { this.ctx = null }
     }
-    void this.ctx?.resume()
+    if (!this.hidden) void this.ctx?.resume()
     this.load()
   }
 
@@ -80,6 +81,17 @@ export class Sound {
   }
 
   /** Which tune plays; rate quickens the run's tune a little (the endless walkway as it speeds up); duck lowers it (paused). */
+  /**
+   * The page went to the background (minimised, another tab, the app switched away, the page left): the whole audio
+   * context stops, music included, whatever screen is showing. It starts again when the page is back in view.
+   */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden
+    if (!this.ctx) return
+    if (hidden) void this.ctx.suspend()
+    else void this.ctx.resume()
+  }
+
   music(mode: MusicMode, rate = 1, duck = 1): void {
     this.rate = Math.max(1, Math.min(1.12, 1 + (rate - 1) * 0.25))
     this.duck = duck
